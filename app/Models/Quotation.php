@@ -25,6 +25,7 @@ class Quotation extends Model
         'supplier_id',
         'created_by',
         'rfq_number',
+        'requested_preplist_item_ids',
         'generated_at',
         'sent_at',
         'document_path',
@@ -40,6 +41,7 @@ class Quotation extends Model
     protected function casts(): array
     {
         return [
+            'requested_preplist_item_ids' => 'array',
             'generated_at' => 'datetime',
             'sent_at' => 'datetime',
             'document_size' => 'integer',
@@ -84,5 +86,33 @@ class Quotation extends Model
     public function quotedItems(): HasMany
     {
         return $this->hasMany(QuotationItem::class)->whereNotNull('unit_price');
+    }
+
+    /**
+     * The prep list items this quotation tracks: the items requested in the
+     * latest RFQ plus any line the supplier has already priced. Quotations
+     * created before per-item selection was stored fall back to the whole
+     * prep list so their existing behaviour does not change.
+     *
+     * @return list<int>
+     */
+    public function trackedPreplistItemIds(): array
+    {
+        $requested = $this->requested_preplist_item_ids;
+
+        if (! is_array($requested) || $requested === []) {
+            $requested = $this->preplist?->items->pluck('id')->all() ?? [];
+        }
+
+        $priced = $this->relationLoaded('items')
+            ? $this->items->whereNotNull('unit_price')->pluck('preplist_item_id')->all()
+            : $this->quotedItems()->pluck('preplist_item_id')->all();
+
+        return collect($requested)
+            ->merge($priced)
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
     }
 }

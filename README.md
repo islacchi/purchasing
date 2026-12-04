@@ -91,6 +91,7 @@ A Laravel 12 application that runs the procurement cycle end to end: **Projects 
 ### Generate RFQ (`/preplist/{preplist}/generate-rfq`)
 
 - Choose the suppliers to invite and mark which items are inquoted vs. unquoted.
+- The per-supplier item selection is stored on the quotation (`requested_preplist_item_ids`), so the tracker and quotation detail only count the items that supplier was actually asked to quote. Regenerating the RFQ updates that scope.
 - Produces one `.xlsx` file per selected supplier from `resources/templates/RFQ-Template.xlsx`;
   - Single supplier → direct download.
   - Multiple → a ZIP containing one `.xlsx` per supplier.
@@ -452,7 +453,7 @@ erDiagram
 
 | Table | Purpose |
 |-------|---------|
-| `quotations` | One row per `(prep list, supplier)` pair — `rfq_number` unique. |
+| `quotations` | One row per `(prep list, supplier)` pair — `rfq_number` unique. `requested_preplist_item_ids` records the items that supplier was asked to quote; null on legacy rows falls back to the whole prep list. |
 | `quotation_items` | The supplier's prices for each `preplist_item`; unique `(quotation_id, preplist_item_id)`. Nullable `supplier_box_size` / `supplier_unit` / `available_qty` capture the supplier's packaging, filled-in unit and offered quantities. |
 | `po_cart_items` | Per-user cart staged for checkout — `quotation_item_id` unique per user; a pre-checkout line from an awarded quotation. |
 

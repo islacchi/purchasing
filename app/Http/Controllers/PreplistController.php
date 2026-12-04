@@ -663,6 +663,7 @@ class PreplistController extends Controller
                 'filename' => $this->quotationFilename($preplist, $supplier),
                 'content' => RfqQuotationWorkbook::build($preplist, $supplier, $items),
                 'supplier' => $supplier,
+                'item_ids' => $items->pluck('id')->map(fn ($id) => (int) $id)->unique()->values()->all(),
             ];
         }
 
@@ -681,8 +682,22 @@ class PreplistController extends Controller
                     ->where('supplier_id', $supplier->id)
                     ->first();
 
+                // Remember which items this RFQ asked for so the quotation
+                // module tracks the same subset, not the whole prep list.
+                // Already-priced lines stay in scope when an RFQ is
+                // regenerated with a different selection.
+                $pricedIds = $existing
+                    ? $existing->quotedItems()->pluck('preplist_item_id')->all()
+                    : [];
+
                 $payload = [
                     'generated_at' => now(),
+                    'requested_preplist_item_ids' => collect($workbook['item_ids'])
+                        ->merge($pricedIds)
+                        ->map(fn ($id) => (int) $id)
+                        ->unique()
+                        ->values()
+                        ->all(),
                 ];
 
                 if ($existing) {

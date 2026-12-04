@@ -59,7 +59,7 @@
                 @foreach ($sections as $section)
                     @php
                         $quotation = $section['quotation'];
-                        $quoted = collect($section['lines'])->filter(fn ($line) => $line && $line['unit_price'] !== null)->count();
+                        $quoted = $section['quoted'];
                     @endphp
                     <div class="flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
                         <div class="border-b border-gray-100 px-5 py-3">
@@ -76,6 +76,7 @@
 
                         <div class="flex-1 divide-y divide-gray-100 px-5 py-3">
                             @foreach ($items as $preplistItem)
+                                @continue(! in_array((int) $preplistItem->id, $section['tracked_item_ids'], true))
                                 @php
                                     $line = $section['lines'][$preplistItem->id] ?? null;
                                     $itemName = $preplistItem->item?->name ?? 'Item';
@@ -231,7 +232,7 @@
                         <div class="border-t border-gray-100 px-5 py-3">
                             @if ($quoted > 0)
                                 @php
-                                    $unquoted = count($items) - $quoted;
+                                    $unquoted = max(0, $section['tracked_count'] - $quoted);
                                 @endphp
                                 <form method="POST" action="{{ route('po-cart.add') }}">
                                     @csrf
@@ -246,7 +247,7 @@
                                         </svg>
                                         Add {{ $section['supplier'] }} to cart
                                         @if ($unquoted > 0)
-                                            <span class="font-normal text-white/80">({{ $quoted }}/{{ count($items) }} priced)</span>
+                                            <span class="font-normal text-white/80">({{ $quoted }}/{{ $section['tracked_count'] }} priced)</span>
                                         @endif
                                     </button>
                                 </form>

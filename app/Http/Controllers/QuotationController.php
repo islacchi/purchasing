@@ -98,7 +98,7 @@ class QuotationController extends Controller
                 ->orderByDesc('id')
                 ->get()
                 ->map(function (Quotation $quotation) {
-                    $total = $quotation->preplist?->items->count() ?? 0;
+                    $total = count($quotation->trackedPreplistItemIds());
                     $quoted = $quotation->items
                         ->filter(fn ($item) => $item->unit_price !== null)
                         ->count();
@@ -183,6 +183,11 @@ class QuotationController extends Controller
             ->orderBy('id')
             ->get();
 
+        // Every quotation in this group belongs to the loaded prep list.
+        $quotations->each(function (Quotation $quotation) use ($preplist) {
+            $quotation->setRelation('preplist', $preplist);
+        });
+
         $preplistItems = $preplist->items->values();
 
         // Per-supplier column data, keyed by preplist item id so missing lines
@@ -190,13 +195,21 @@ class QuotationController extends Controller
         $sections = $quotations
             ->map(function (Quotation $quotation) use ($preplistItems) {
                 $line = $quotation->items->keyBy('preplist_item_id');
+                $trackedItemIds = $quotation->trackedPreplistItemIds();
+                $trackedItems = $preplistItems
+                    ->filter(fn (PreplistItem $preplistItem) => in_array((int) $preplistItem->id, $trackedItemIds, true))
+                    ->values();
+                $quoted = $quotation->items->filter(fn ($item) => $item->unit_price !== null)->count();
 
                 return [
                     'quotation' => $quotation,
                     'supplier' => $quotation->supplier?->name ?? 'Supplier removed',
                     'rfq_number' => $quotation->rfq_number,
-                    'status' => ($quotation->items->contains(fn ($qi) => $qi->unit_price !== null)) ? 'Quoted' : 'Awaiting quote',
-                    'lines' => $preplistItems->mapWithKeys(function (PreplistItem $preplistItem) use ($line) {
+                    'status' => $quoted > 0 ? 'Quoted' : 'Awaiting quote',
+                    'quoted' => $quoted,
+                    'tracked_item_ids' => $trackedItemIds,
+                    'tracked_count' => count($trackedItemIds),
+                    'lines' => $trackedItems->mapWithKeys(function (PreplistItem $preplistItem) use ($line) {
                         $lineItem = $line->get($preplistItem->id);
 
                         if ($lineItem === null) {
@@ -366,8 +379,10 @@ class QuotationController extends Controller
         ]);
 
         $preplist = $quotation->preplist;
+        $trackedItemIds = $quotation->trackedPreplistItemIds();
         $items = $preplist?->items
             ? $preplist->items
+                ->filter(fn (PreplistItem $preplistItem) => in_array((int) $preplistItem->id, $trackedItemIds, true))
                 ->map(function (PreplistItem $preplistItem) {
                     $unit = $preplistItem->item?->unit ?? '';
                     $requiredShelfLife = (int) $preplistItem->min_shelf_life_months;
