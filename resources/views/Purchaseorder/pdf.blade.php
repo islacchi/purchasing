@@ -70,7 +70,12 @@
                 @endphp
                 <tr>
                     <td class="center">{{ $loop->iteration }}</td>
-                    <td>{{ $item->item?->name ?? 'Item removed' }}</td>
+                    <td>
+                        {{ $item->item?->name ?? 'Item removed' }}
+                        @if ($item->preplistItem?->hasMixedBoxSizes())
+                            <br><span class="muted">Mixed packs ({{ implode(' / ', $item->preplistItem->boxSizes()) }}) — {{ number_format($item->orderedPieces()) }} pcs ordered in supplier boxes.</span>
+                        @endif
+                    </td>
                     <td class="center">{{ $item->qty }}</td>
                     <td class="center">{{ $item->item?->unit ?? '' }}</td>
                     <td class="right">{{ $item->unit_price === null ? '—' : 'PHP '.number_format($unitPrice, 2) }}</td>

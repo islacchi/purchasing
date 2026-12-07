@@ -96,7 +96,7 @@ final class PurchaseOrderCreator
                     'min_remaining_months' => $preplistItem->min_shelf_life_months,
                     // Boxed local lines snapshot the requirement pack so any
                     // pack bought later is reconciled in base pieces.
-                    'box_size' => $preplistItem->item?->box_size,
+                    'box_size' => $preplistItem->boxSize(),
                 ], $line));
 
                 if (! empty($line['bought_now'])) {
@@ -148,15 +148,20 @@ final class PurchaseOrderCreator
 
     public static function allocateLine(PurchaseOrderItem $purchaseOrderItem, PreplistItem $preplistItem, int $qty): void
     {
-        // Piece-tracked (boxed local) lines allocate their base pieces so the
-        // stock bump never loses a partial box; plain lines allocate units.
+        // Piece-tracked lines allocate their base pieces so the stock bump
+        // never loses a partial box; mixed-pack lines are always piece-based
+        // because no single requirement pack exists. Plain lines allocate in
+        // their display unit.
         $boxSize = $purchaseOrderItem->trackedInPieces() ? (int) $purchaseOrderItem->box_size : null;
-        $totalQuantity = BoxQuantity::toPieces($qty, $boxSize);
+        $pieceBased = $boxSize !== null || $preplistItem->hasMixedBoxSizes();
+        $totalQuantity = $pieceBased
+            ? ($boxSize !== null ? BoxQuantity::toPieces($qty, $boxSize) : $qty)
+            : $qty;
 
         $sources = $preplistItem->sources->values();
-        $shares = $sources->map(fn ($source) => $boxSize !== null
-            ? ($source->projectItem?->remainingPieces() ?? 0)
-            : ($source->projectItem?->remainingQuantity() ?? 0));
+        $shares = $sources->map(fn ($source) => $pieceBased
+            ? $preplistItem->sourcePieces($source)
+            : $preplistItem->sourceDisplayQuantity($source));
         $totalRequested = (int) $shares->sum();
         $remaining = $totalQuantity;
         $lastPositiveIndex = $shares->filter(fn ($share) => $share > 0)->keys()->last();

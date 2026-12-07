@@ -258,15 +258,17 @@ class PreplistController extends Controller
                 $awardedPrices = $sources
                     ->map(fn ($source) => $source->projectItem?->awarded_unit_price)
                     ->filter();
-                $remaining = $preplistItem->remainingQuantity();
+                $remaining = $preplistItem->displayQuantity();
 
                 return [
                     'id' => $preplistItem->id,
                     'name' => $preplistItem->item?->name ?? 'Item',
-                    'unit' => $preplistItem->item?->unit ?? 'unit',
+                    'unit' => $preplistItem->displayUnit(),
                     'remaining' => $remaining,
                     'remaining_pieces' => $preplistItem->remainingPieces(),
                     'box_size' => $preplistItem->boxSize(),
+                    'mixed_box_sizes' => $preplistItem->hasMixedBoxSizes(),
+                    'box_sizes' => $preplistItem->boxSizes(),
                     'shelf_life' => (int) $preplistItem->min_shelf_life_months,
                     'suggested_price' => $awardedPrices->isNotEmpty() ? (float) $awardedPrices->max() : null,
                     'source_count' => $sources->count(),
@@ -578,8 +580,10 @@ class PreplistController extends Controller
                 return [
                     'key' => (string) $preplistItem->id,
                     'name' => $preplistItem->item?->name ?? 'Item',
-                    'total' => $preplistItem->remainingQuantity(),
-                    'unit' => $preplistItem->item?->unit ?? '',
+                    'total' => $preplistItem->displayQuantity(),
+                    'unit' => $preplistItem->displayUnit(),
+                    'mixed_box_sizes' => $preplistItem->hasMixedBoxSizes(),
+                    'box_sizes' => $preplistItem->boxSizes(),
                     'shelf_life' => (int) $preplistItem->min_shelf_life_months,
                 ];
             })

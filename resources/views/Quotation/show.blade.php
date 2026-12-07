@@ -305,6 +305,12 @@
                                     $quotedPrice = $quotedSupplierBox > 0 && $quotedItem?->unit_price !== null
                                         ? (float) $quotedItem->unit_price / $quotedSupplierBox
                                         : ($quotedItem?->unit_price !== null ? (float) $quotedItem->unit_price : null);
+                                    $quotedQuantity = $quotedItem?->supplier_box_size
+                                        ? (int) ceil(($item['requested_pieces'] ?? $item['requested']) / $quotedItem->supplier_box_size)
+                                        : $item['requested'];
+                                    $quotedTotal = $quotedItem?->unit_price !== null
+                                        ? $quotedQuantity * (float) $quotedItem->unit_price
+                                        : null;
                                 @endphp
                                 <tr class="{{ $isZebra ? 'bg-[#f2f7f8]' : 'bg-white' }} transition-colors hover:bg-[#e4edf0]">
                                     <td class="px-4 py-2.5 align-top">
@@ -323,6 +329,11 @@
                                             @endif
                                             <p class="break-words text-[13px] font-semibold leading-snug text-gray-900">{{ $item['name'] }}</p>
                                         </div>
+                                        @if (! empty($item['mixed_box_sizes']))
+                                            <p class="mt-1 text-[10px] font-medium text-amber-700">
+                                                Mixed box sizes ({{ implode(' / ', $item['box_sizes']) }}) — total shown in pieces ({{ number_format($item['requested_pieces']) }} pcs).
+                                            </p>
+                                        @endif
                                     </td>
                                     <td class="whitespace-nowrap px-4 py-2.5 text-center align-top text-xs font-semibold text-gray-900">{{ number_format($item['requested']) }} {{ $item['unit'] }}</td>
                                     <td class="px-4 py-2.5 align-top text-xs text-gray-700">
@@ -335,7 +346,7 @@
                                     <td class="whitespace-nowrap px-4 py-2.5 text-center align-top">
                                         @if ($isQuoted)
                                             <span class="text-xs font-bold text-gray-900">{{ $peso($quotedPrice) }} / {{ $item['unit'] }}</span>
-                                            <span class="block text-[9px] font-medium text-gray-500">{{ $peso($quotedPrice * $item['requested']) }} subtotal</span>
+                                            <span class="block text-[9px] font-medium text-gray-500">{{ $peso($quotedTotal) }} subtotal</span>
                                         @else
                                             <span class="text-xs text-gray-400">—</span>
                                         @endif
@@ -407,7 +418,14 @@
 
                                     <tr class="{{ $isZebra ? 'bg-[#f2f7f8]' : 'bg-white' }} source-row hidden transition-colors hover:bg-[#e4edf0]" data-source-of="{{ $item['key'] }}">
                                         <td colspan="5" class="border-t border-dashed border-gray-200 py-1.5 pl-10 pr-4 text-[10px] text-gray-500">
-                                            Contributes <span class="font-semibold text-gray-800">{{ number_format($allocation['qty']) }} {{ $allocation['unit'] }}</span> · <span class="text-gray-700">{{ $allocation['project'] }}</span> · <span class="text-gray-500">{{ $allocation['reference'] }}</span>
+                                            Contributes <span class="font-semibold text-gray-800">{{ number_format($allocation['qty']) }} {{ $allocation['unit'] }}</span>
+                                            @if (! empty($allocation['box_size']))
+                                                <span class="text-gray-400">({{ number_format($allocation['pieces']) }} pcs · {{ $allocation['box_size'] }}/box)</span>
+                                            @endif
+                                            @if (! empty($allocation['inherited_box_size']))
+                                                <span class="text-amber-700">inherits {{ $allocation['box_size'] }}/box from another project</span>
+                                            @endif
+                                            · <span class="text-gray-700">{{ $allocation['project'] }}</span> · <span class="text-gray-500">{{ $allocation['reference'] }}</span>
                                             @if ($isQuoted)
                                                 <span class="ml-2 {{ $statusClass }}" data-expiry-status="{{ $allocationStatus }}">
                                                     @if ($allocationStatus === 'short')

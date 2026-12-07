@@ -56,14 +56,18 @@ class PoCartController extends Controller
             $qi = $cartItem->quotationItem;
             $preplistItem = $qi->preplistItem;
             $item = $preplistItem?->item;
-            $remaining = $preplistItem?->remainingQuantity() ?? 0;
+            $mixed = $preplistItem?->hasMixedBoxSizes() ?? false;
+            $requestedPieces = $preplistItem?->remainingPieces() ?? 0;
+            $remaining = $mixed ? $requestedPieces : ($preplistItem?->displayQuantity() ?? 0);
             $price = (float) ($qi->unit_price ?? 0);
+            $itemBox = $preplistItem?->boxSize();
+            $supplierBox = $qi->supplier_box_size !== null ? (int) $qi->supplier_box_size : null;
 
-            // The item has no box requirement but the supplier quoted a box:
-            // the quote is per box, so show the effective unit price (price
-            // per unit) and compute the line total from it.
-            if (($item?->box_size ?? null) === null && $qi->supplier_box_size !== null && (int) $qi->supplier_box_size > 0) {
-                $price = $price / (float) $qi->supplier_box_size;
+            // The requirement has no pack (or the line mixes several packs)
+            // but the supplier quoted a box: the quote is per box, so show
+            // the effective price per piece and compute the line total from it.
+            if ($supplierBox !== null && $supplierBox > 0 && ($itemBox === null || $mixed)) {
+                $price = $price / (float) $supplierBox;
             }
 
             $lineTotal = $price * $cartItem->qty;
@@ -76,14 +80,16 @@ class PoCartController extends Controller
                 ? (($price - $best) / $best) * 100
                 : null;
 
-            $itemBox = $item?->box_size;
-            $supplierBox = $qi->supplier_box_size;
-            $requiredOurBoxes = $remaining;
-            $packageSuggestion = \App\Support\PackagingAdjuster::suggestion(
-                $itemBox !== null ? (int) $itemBox : null,
-                $supplierBox !== null ? (int) $supplierBox : null,
-                (int) $requiredOurBoxes,
-            );
+            // Mixed-pack lines are counted in base pieces: there is no single
+            // "our box" to multiply from, so the supplier's boxes are derived
+            // from the piece requirement at checkout.
+            $packageSuggestion = $mixed
+                ? \App\Support\PackagingAdjuster::forPieces($requestedPieces, $supplierBox)
+                : \App\Support\PackagingAdjuster::suggestion(
+                    $itemBox,
+                    $supplierBox,
+                    (int) $remaining,
+                );
 
             $lines[] = [
                 'cartItem' => $cartItem,
@@ -91,17 +97,22 @@ class PoCartController extends Controller
                 'supplier' => $qi->quotation->supplier,
                 'item' => $item,
                 'name' => $item?->name ?? 'Item removed',
-                'unit' => $item?->unit ?? '',
+                'unit' => $preplistItem?->displayUnit() ?? ($item?->unit ?? ''),
                 'qty' => $cartItem->qty,
                 'requested' => $remaining,
+                'requested_pieces' => $requestedPieces,
+                'mixed_box_sizes' => $mixed,
+                'box_sizes' => $preplistItem?->boxSizes() ?? [],
                 'unit_price' => $price,
                 'line_total' => $lineTotal,
                 'min_remaining_months' => (int) $qi->min_remaining_months,
                 'premium' => $premium,
-                'itemBox' => $itemBox !== null ? (int) $itemBox : null,
-                'supplierBox' => $supplierBox !== null ? (int) $supplierBox : null,
+                'itemBox' => $itemBox,
+                'supplierBox' => $supplierBox,
                 'packageSuggestion' => $packageSuggestion,
-                'allowedMax' => $this->cartLineAllowedMax($itemBox, $supplierBox, (int) $remaining),
+                'allowedMax' => $mixed
+                    ? $requestedPieces
+                    : $this->cartLineAllowedMax($itemBox, $supplierBox, (int) $remaining),
             ];
         }
 
@@ -152,11 +163,11 @@ class PoCartController extends Controller
             return back()->withErrors(['cart' => $error]);
         }
 
-        $remaining = $quotationItem->preplistItem?->remainingQuantity() ?? 0;
+        $remaining = $quotationItem->preplistItem?->displayQuantity() ?? 0;
         $qty = (int) ($validated['qty'] ?? $remaining);
 
         if ($qty > $remaining) {
-            return back()->withErrors(['cart' => 'Only '.$remaining.' '.($quotationItem->preplistItem?->item?->unit ?? 'units').' remain for that line.']);
+            return back()->withErrors(['cart' => 'Only '.$remaining.' '.($quotationItem->preplistItem?->displayUnit() ?? 'units').' remain for that line.']);
         }
 
         $preplistItemId = $quotationItem->preplistItem?->id;
@@ -293,8 +304,15 @@ class PoCartController extends Controller
     private function packagingAllowedMax(PoCartItem $cartItem, int $remaining): int
     {
         $qi = $cartItem->quotationItem;
-        $item = $qi?->preplistItem?->item;
-        $itemBox = $item?->box_size !== null ? (int) $item->box_size : null;
+        $preplistItem = $qi?->preplistItem;
+
+        // Mixed-pack lines are counted in pieces; there is no single "our box"
+        // to convert from, so the piece requirement is the ceiling.
+        if ($preplistItem?->hasMixedBoxSizes()) {
+            return $remaining;
+        }
+
+        $itemBox = $preplistItem?->boxSize();
         $supplierBox = $qi?->supplier_box_size !== null ? (int) $qi->supplier_box_size : null;
 
         $suggestion = \App\Support\PackagingAdjuster::suggestion($itemBox, $supplierBox, $remaining);
@@ -422,10 +440,16 @@ class PoCartController extends Controller
             $qi = $cartItem->quotationItem;
 
             if ($qi) {
-                $remaining = $qi->preplistItem?->remainingQuantity() ?? 0;
-                $itemBox = $qi->preplistItem?->item?->box_size !== null
-                    ? (int) $qi->preplistItem->item->box_size
-                    : null;
+                $preplistItem = $qi->preplistItem;
+                $remaining = $preplistItem?->displayQuantity() ?? 0;
+
+                if ($preplistItem?->hasMixedBoxSizes()) {
+                    $remainingByPreplistItem[$qi->preplist_item_id] = (int) $remaining;
+
+                    continue;
+                }
+
+                $itemBox = $preplistItem?->boxSize();
                 $supplierBox = $qi->supplier_box_size !== null
                     ? (int) $qi->supplier_box_size
                     : null;
@@ -471,21 +495,34 @@ class PoCartController extends Controller
                     // pack-adjusted ceiling), so snapshot that pack on the PO
                     // line: base pieces reconcile the requirement, the
                     // supplier's pack, and what actually arrives.
-                    $itemBox = (int) ($cartItem->quotationItem?->preplistItem?->item?->box_size ?? 0);
+                    $preplistItem = $cartItem->quotationItem?->preplistItem;
+                    $mixed = $preplistItem?->hasMixedBoxSizes() ?? false;
+                    $itemBox = (int) ($preplistItem?->boxSize() ?? 0);
                     $supplierBox = (int) ($cartItem->quotationItem?->supplier_box_size ?? 0);
-                    $pack = $itemBox > 0 && $supplierBox > 0 ? $supplierBox : null;
 
                     // The item has no box requirement but the supplier quoted a
                     // box: the PO stays in the supplier's units — buy their
                     // boxes (rounded up to cover the need) at their price.
                     $qty = $cartItem->qty;
-                    if ($itemBox <= 0 && $supplierBox > 0) {
-                        $qty = (int) ceil($cartItem->qty / $supplierBox);
+
+                    if ($mixed) {
+                        // Mixed lines are held in pieces in the cart; the PO
+                        // orders whole supplier boxes and snapshots that pack.
+                        $qty = $supplierBox > 0
+                            ? (int) ceil($cartItem->qty / $supplierBox)
+                            : $cartItem->qty;
+                        $pack = $supplierBox > 0 ? $supplierBox : null;
+                    } else {
+                        $pack = $itemBox > 0 && $supplierBox > 0 ? $supplierBox : null;
+
+                        if ($itemBox <= 0 && $supplierBox > 0) {
+                            $qty = (int) ceil($cartItem->qty / $supplierBox);
+                        }
                     }
 
                     $lines[] = [
                         'quotation_item' => $cartItem->quotationItem,
-                        'preplist_item' => $cartItem->quotationItem->preplistItem,
+                        'preplist_item' => $preplistItem,
                         'qty' => $qty,
                         'unit_price' => $cartItem->quotationItem->unit_price,
                         'min_remaining_months' => $cartItem->quotationItem->min_remaining_months,

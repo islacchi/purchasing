@@ -216,23 +216,21 @@ class QuotationController extends Controller
                             return [$preplistItem->id => null];
                         }
 
-                        $itemBox = $preplistItem->item?->box_size !== null ? (int) $preplistItem->item->box_size : null;
+                        $itemBox = $preplistItem->boxSize();
                         $supplierBox = $lineItem->supplier_box_size !== null ? (int) $lineItem->supplier_box_size : null;
-                        $unitBox = $itemBox ?? $supplierBox;
-                        $requested = (int) $preplistItem->remainingQuantity();
+                        $requestedPieces = $preplistItem->remainingPieces();
 
-                        // Unit is "box" — compare like-for-like per crate:
-                        // divide the quote by the supplier's box size to get
-                        // the per-crate cost, and rank by that.
+                        // Compare like-for-like per piece: divide the quote by
+                        // the supplier's pack, and rank by that. The requirement
+                        // is already in pieces, so mixed source packs are safe.
                         $supplierPack = $supplierBox ?? $itemBox;
                         $effectiveUnitPrice = $lineItem->unit_price !== null && $supplierPack && $supplierPack > 0
                             ? (float) $lineItem->unit_price / $supplierPack
                             : ($lineItem->unit_price !== null ? (float) $lineItem->unit_price : null);
 
-                        $requiredUnits = $itemBox ? $requested * $itemBox : $requested;
                         $theirBoxes = $supplierPack && $supplierPack > 0
-                            ? (int) ceil($requiredUnits / $supplierPack)
-                            : $requested;
+                            ? (int) ceil($requestedPieces / $supplierPack)
+                            : $requestedPieces;
 
                         return [
                             $preplistItem->id => [
@@ -242,11 +240,13 @@ class QuotationController extends Controller
                                 'effective_unit_price' => $effectiveUnitPrice,
                                 'effective_total' => $lineItem->unit_price !== null ? $theirBoxes * (float) $lineItem->unit_price : null,
                                 'needed_their_boxes' => $theirBoxes,
+                                'requested_pieces' => $requestedPieces,
                                 'brand' => $lineItem->brand,
                                 'expiry' => $lineItem->expiry?->toDateString(),
                                 'expiry_label' => $lineItem->expiry?->format('M j, Y'),
                                 'supplier_box_size' => $supplierBox,
                                 'item_box_size' => $itemBox,
+                                'mixed_box_sizes' => $preplistItem->hasMixedBoxSizes(),
                                 'min_remaining_months' => (int) $lineItem->min_remaining_months,
                                 'on_po' => PurchaseOrderItem::query()->where('quotation_item_id', $lineItem->id)->exists(),
                             ],
@@ -304,8 +304,10 @@ class QuotationController extends Controller
             return [
                 'preplist_item' => $preplistItem,
                 'name' => $preplistItem->item?->name ?? 'Item',
-                'unit' => $preplistItem->item?->unit ?? '',
-                'requested' => $preplistItem->remainingQuantity(),
+                'unit' => $preplistItem->displayUnit(),
+                'requested' => $preplistItem->displayQuantity(),
+                'requested_pieces' => $preplistItem->remainingPieces(),
+                'mixed_box_sizes' => $preplistItem->hasMixedBoxSizes(),
                 'min_remaining_months' => (int) $preplistItem->min_shelf_life_months,
                 'winner' => $winner,
                 'expiry_note' => $expiryNote,
@@ -384,10 +386,10 @@ class QuotationController extends Controller
             ? $preplist->items
                 ->filter(fn (PreplistItem $preplistItem) => in_array((int) $preplistItem->id, $trackedItemIds, true))
                 ->map(function (PreplistItem $preplistItem) {
-                    $unit = $preplistItem->item?->unit ?? '';
+                    $unit = $preplistItem->displayUnit();
                     $requiredShelfLife = (int) $preplistItem->min_shelf_life_months;
-                    $requested = $preplistItem->remainingQuantity();
-                    $allocations = $preplistItem->sources->map(function ($source) use ($unit, $requiredShelfLife) {
+                    $requested = $preplistItem->displayQuantity();
+                    $allocations = $preplistItem->sources->map(function ($source) use ($preplistItem, $requiredShelfLife) {
                         $project = $source->projectItem?->project;
 
                         // Fall back to the award date plus the project's delivery
@@ -400,8 +402,11 @@ class QuotationController extends Controller
                         return [
                             'project' => $project?->title ?? 'Project removed',
                             'reference' => $project?->reference_no ?? '—',
-                            'qty' => $source->projectItem?->remainingQuantity() ?? 0,
-                            'unit' => $unit,
+                            'qty' => $preplistItem->sourceDisplayQuantity($source),
+                            'pieces' => $preplistItem->sourcePieces($source),
+                            'unit' => $preplistItem->sourceDisplayUnit($source),
+                            'box_size' => $preplistItem->sourceBoxSize($source),
+                            'inherited_box_size' => $preplistItem->sourceInheritsBoxSize($source),
                             'delivery_due_date' => $deliveryDueDate?->toDateString(),
                             'required_expiry_date' => $deliveryDueDate
                                 ? $deliveryDueDate->copy()->addMonths($requiredShelfLife)->toDateString()
@@ -413,8 +418,11 @@ class QuotationController extends Controller
                         'key' => (string) $preplistItem->id,
                         'name' => $preplistItem->item?->name ?? 'Item',
                         'requested' => (int) $requested,
+                        'requested_pieces' => $preplistItem->remainingPieces(),
                         'unit' => $unit,
-                        'box_size' => $preplistItem->item?->box_size !== null ? (int) $preplistItem->item->box_size : null,
+                        'box_size' => $preplistItem->boxSize(),
+                        'box_sizes' => $preplistItem->boxSizes(),
+                        'mixed_box_sizes' => $preplistItem->hasMixedBoxSizes(),
                         'min_remaining_months' => $requiredShelfLife,
                         'allocations' => $allocations,
                     ];

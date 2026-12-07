@@ -131,19 +131,28 @@ class PurchaseOrderController extends Controller
                 $quotationItem = $quotationItems->get($preplistItem->id);
                 $unit = $preplistItem->item?->unit ?? '';
 
-                $remaining = $preplistItem->remainingQuantity();
+                $remaining = $preplistItem->displayQuantity();
+                $remainingPieces = $preplistItem->remainingPieces();
+                $mixedBoxSizes = $preplistItem->hasMixedBoxSizes();
 
                 // A supplier packing differently changes the quantity unit: one
                 // of their boxes covers theirBox pieces, so the orderable
                 // quantity is the pack-adjusted ceiling of the requirement.
-                $itemBox = $preplistItem->item?->box_size !== null
-                    ? (int) $preplistItem->item->box_size
-                    : null;
+                $itemBox = $preplistItem->boxSize();
                 $supplierBox = $quotationItem?->supplier_box_size !== null
                     ? (int) $quotationItem->supplier_box_size
                     : null;
-                $suggestion = \App\Support\PackagingAdjuster::suggestion($itemBox, $supplierBox, $remaining);
-                $maxQty = $suggestion ? $suggestion['neededBoxes'] : $remaining;
+
+                if ($mixedBoxSizes) {
+                    $maxQty = $supplierBox
+                        ? (int) ceil($remainingPieces / $supplierBox)
+                        : $remainingPieces;
+                    $supplierPack = $supplierBox;
+                } else {
+                    $suggestion = \App\Support\PackagingAdjuster::suggestion($itemBox, $supplierBox, $remaining);
+                    $maxQty = $suggestion ? $suggestion['neededBoxes'] : $remaining;
+                    $supplierPack = $suggestion ? $suggestion['theirBox'] : null;
+                }
 
                 return [
                     'id' => $preplistItem->id,
@@ -151,10 +160,13 @@ class PurchaseOrderController extends Controller
                     'name' => $preplistItem->item?->name ?? 'Item',
                     'requested' => $remaining,
                     'remaining' => $remaining,
+                    'remaining_pieces' => $remainingPieces,
                     'max_qty' => $maxQty,
-                    'supplier_pack' => $suggestion ? $suggestion['theirBox'] : null,
+                    'supplier_pack' => $supplierPack,
                     'item_pack' => $itemBox > 0 ? $itemBox : null,
-                    'unit' => $unit,
+                    'mixed_box_sizes' => $mixedBoxSizes,
+                    'box_sizes' => $preplistItem->boxSizes(),
+                    'unit' => $preplistItem->displayUnit(),
                     'unit_price' => $quotationItem?->unit_price,
                     'min_remaining_months' => (int) $preplistItem->min_shelf_life_months,
                     'expiry' => $quotationItem?->expiry?->toDateString(),
@@ -235,10 +247,11 @@ class PurchaseOrderController extends Controller
             }
 
             $preplistItem = $preplistItems->get($quotationItem->preplist_item_id);
-            $requested = $preplistItem?->remainingQuantity() ?? 0;
+            $requestedPieces = $preplistItem?->remainingPieces() ?? 0;
+            $requested = $preplistItem?->displayQuantity() ?? 0;
 
             // Lines fully covered by on-hand stock are never ordered.
-            if ($requested <= 0) {
+            if ($requestedPieces <= 0) {
                 continue;
             }
 
@@ -247,14 +260,22 @@ class PurchaseOrderController extends Controller
             // orderable quantity is the pack-adjusted ceiling of the
             // requirement, and the PO line snapshots that pack so receipt
             // accounting reconciles in base pieces.
-            $itemBox = $preplistItem->item?->box_size !== null
-                ? (int) $preplistItem->item->box_size
-                : null;
+            $itemBox = $preplistItem->boxSize();
             $supplierBox = $quotationItem->supplier_box_size !== null
                 ? (int) $quotationItem->supplier_box_size
                 : null;
-            $suggestion = \App\Support\PackagingAdjuster::suggestion($itemBox, $supplierBox, (int) $requested);
-            $maxQty = $suggestion ? $suggestion['neededBoxes'] : (int) $requested;
+            $mixedBoxSizes = $preplistItem->hasMixedBoxSizes();
+
+            if ($mixedBoxSizes) {
+                $maxQty = $supplierBox
+                    ? (int) ceil($requestedPieces / $supplierBox)
+                    : $requestedPieces;
+                $lineBoxSize = $supplierBox;
+            } else {
+                $suggestion = \App\Support\PackagingAdjuster::suggestion($itemBox, $supplierBox, $requested);
+                $maxQty = $suggestion ? $suggestion['neededBoxes'] : $requested;
+                $lineBoxSize = $suggestion ? $suggestion['theirBox'] : null;
+            }
 
             $qty = (int) ($row['qty'] ?? 0);
 
@@ -276,7 +297,7 @@ class PurchaseOrderController extends Controller
                 'qty' => $qty,
                 'unit_price' => $quotationItem->unit_price,
                 'min_remaining_months' => (int) ($row['min_remaining_months'] ?? $quotationItem->min_remaining_months ?? 0),
-                'box_size' => $suggestion ? $suggestion['theirBox'] : null,
+                'box_size' => $lineBoxSize,
             ];
         }
 
@@ -322,6 +343,7 @@ class PurchaseOrderController extends Controller
             'items.item',
             'items.receipts.receiver',
             'items.allocations',
+            'items.preplistItem.sources.projectItem.item',
         ]);
 
         return view('Purchaseorder.show', ['purchaseOrder' => $purchaseOrder]);
@@ -351,7 +373,7 @@ class PurchaseOrderController extends Controller
      */
     public function downloadPdf(PurchaseOrder $purchaseOrder)
     {
-        $purchaseOrder->load(['supplier', 'quotation.preplist', 'items.item', 'items.quotationItem']);
+        $purchaseOrder->load(['supplier', 'quotation.preplist', 'items.item', 'items.quotationItem', 'items.preplistItem.sources.projectItem.item']);
 
         $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('Purchaseorder.pdf', ['purchaseOrder' => $purchaseOrder])
             ->setPaper('a4', 'portrait');

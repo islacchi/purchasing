@@ -97,6 +97,9 @@
                                                         · min. {{ $line['min_remaining_months'] }} mo. shelf life
                                                     @endif
                                                     · {{ $line['requested'] }} needed
+                                                    @if (! empty($line['mixed_box_sizes']))
+                                                        · mixed packs ({{ implode(' / ', $line['box_sizes']) }})
+                                                    @endif
                                                     @if ($line['itemBox'])
                                                         · pack: Box of {{ $line['itemBox'] }}
                                                     @endif

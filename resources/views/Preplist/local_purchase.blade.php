@@ -96,7 +96,11 @@
                                         </td>
                                         <td class="px-3 py-2.5 align-top">
                                             <p class="break-words text-sm font-medium leading-snug text-gray-900">{{ $line['name'] }}</p>
-                                            <p class="mt-0.5 text-[10px] text-gray-500">{{ $line['source_count'] }} source{{ $line['source_count'] === 1 ? '' : 's' }} · {{ $line['remaining'] }} {{ $line['unit'] }} needed</p>
+                                            <p class="mt-0.5 text-[10px] text-gray-500">{{ $line['source_count'] }} source{{ $line['source_count'] === 1 ? '' : 's' }} · {{ $line['remaining'] }} {{ $line['unit'] }} needed
+                                                @if (! empty($line['mixed_box_sizes']))
+                                                    · mixed packs ({{ implode(' / ', $line['box_sizes']) }})
+                                                @endif
+                                            </p>
                                         </td>
                                         <td class="whitespace-nowrap px-3 py-2.5 text-center align-top text-sm font-semibold text-gray-900">
                                             {{ number_format($line['remaining']) }} <span class="text-xs font-normal text-gray-500">{{ $line['unit'] }}</span>

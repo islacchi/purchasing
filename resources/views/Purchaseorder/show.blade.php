@@ -311,6 +311,11 @@
                                 <td class="px-3 py-2">
                                     <p class="font-medium text-gray-900 break-words">{{ $item->item?->name ?? 'Item removed' }}</p>
                                     <p class="mt-0.5 text-xs text-gray-500">{{ $item->item?->unit ?? '' }}</p>
+                                    @if ($item->preplistItem?->hasMixedBoxSizes())
+                                        <p class="mt-1 text-[10px] font-medium text-amber-700">
+                                            Mixed box sizes ({{ implode(' / ', $item->preplistItem->boxSizes()) }}) — {{ number_format($item->orderedPieces()) }} pcs ordered in supplier boxes.
+                                        </p>
+                                    @endif
                                 </td>
                                 <td class="whitespace-nowrap px-3 py-2.5 text-center text-gray-700">
                                     {{ $item->qty }}

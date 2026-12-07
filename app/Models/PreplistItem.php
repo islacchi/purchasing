@@ -65,11 +65,12 @@ class PreplistItem extends Model
 
     /**
      * Quantity still to procure after deducting stock-on-hand from each source.
-     * Returned in the requirement unit: boxes for boxed items, units otherwise.
+     * Returns the display quantity: boxes for a uniformly packed line, pieces
+     * when the source projects use different box sizes.
      */
     public function remainingQuantity(): int
     {
-        return BoxQuantity::toBoxes($this->remainingPieces(), $this->boxSize());
+        return $this->displayQuantity();
     }
 
     /**
@@ -80,18 +81,123 @@ class PreplistItem extends Model
     public function remainingPieces(): int
     {
         return (int) $this->sources->sum(
-            fn (PreplistItemSource $source) => $source->projectItem?->remainingPieces() ?? 0
+            fn (PreplistItemSource $source) => $this->sourcePieces($source)
         );
     }
 
     /**
-     * The item's box-size requirement, when it has one.
+     * Distinct non-null box sizes declared by the source projects.
+     *
+     * @return list<int>
+     */
+    public function boxSizes(): array
+    {
+        return $this->sources
+            ->map(fn (PreplistItemSource $source) => $source->projectItem?->boxSize())
+            ->filter(fn ($boxSize) => $boxSize !== null && (int) $boxSize > 0)
+            ->map(fn ($boxSize) => (int) $boxSize)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The single pack size that applies to the whole line, or null when the
+     * line has no pack or its sources disagree.
      */
     public function boxSize(): ?int
     {
-        $boxSize = $this->item?->box_size;
+        $boxSizes = $this->boxSizes();
 
-        return $boxSize !== null && (int) $boxSize > 0 ? (int) $boxSize : null;
+        return count($boxSizes) === 1 ? $boxSizes[0] : null;
+    }
+
+    /**
+     * Whether the source projects declared more than one distinct pack size.
+     */
+    public function hasMixedBoxSizes(): bool
+    {
+        return count($this->boxSizes()) > 1;
+    }
+
+    /**
+     * The pack that applies to one source line. A source with no pack of its
+     * own inherits the line's single pack. On a genuinely mixed line there is
+     * no shared standard, so a blank source keeps its quantity in base pieces.
+     */
+    public function sourceBoxSize(PreplistItemSource $source): ?int
+    {
+        $own = $source->projectItem?->boxSize();
+
+        if ($own !== null) {
+            return $own;
+        }
+
+        $boxSizes = $this->boxSizes();
+
+        return count($boxSizes) === 1 ? $boxSizes[0] : null;
+    }
+
+    /**
+     * Pieces still to procure for one source, using the pack that applies to
+     * that source on this prep list.
+     */
+    public function sourcePieces(PreplistItemSource $source): int
+    {
+        $projectItem = $source->projectItem;
+
+        if ($projectItem === null) {
+            return 0;
+        }
+
+        return $projectItem->remainingPiecesWithPack($this->sourceBoxSize($source));
+    }
+
+    /**
+     * Display quantity for one source, in that source's requirement unit.
+     */
+    public function sourceDisplayQuantity(PreplistItemSource $source): int
+    {
+        return $source->projectItem?->remainingQuantityWithPack($this->sourceBoxSize($source)) ?? 0;
+    }
+
+    /**
+     * Display unit for one source. A blank source on a mixed line is counted
+     * in base pieces because it has no pack of its own to inherit.
+     */
+    public function sourceDisplayUnit(PreplistItemSource $source): string
+    {
+        if ($this->sourceBoxSize($source) === null && $this->hasMixedBoxSizes()) {
+            return 'pcs';
+        }
+
+        return $this->item?->unit ?: 'unit';
+    }
+
+    /**
+     * Whether a source inherited its pack from another project on this line.
+     */
+    public function sourceInheritsBoxSize(PreplistItemSource $source): bool
+    {
+        return $source->projectItem?->boxSize() === null && $this->sourceBoxSize($source) !== null;
+    }
+
+    /**
+     * The quantity to show for the merged line.
+     */
+    public function displayQuantity(): int
+    {
+        return $this->hasMixedBoxSizes()
+            ? $this->remainingPieces()
+            : BoxQuantity::toBoxes($this->remainingPieces(), $this->boxSize());
+    }
+
+    /**
+     * The unit to show for the merged line.
+     */
+    public function displayUnit(): string
+    {
+        return $this->hasMixedBoxSizes() ? 'pcs' : ($this->item?->unit ?: 'unit');
     }
 
     /**
