@@ -213,10 +213,10 @@
     </div><!-- /flex column -->
 
     {{-- Delete user account confirmation modal --}}
-    <div id="userDeleteModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="userDeleteTitle">
-        <div id="userDeleteOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+    <div id="userDeleteModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="userDeleteTitle">
+        <div id="userDeleteOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-        <div class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+        <div data-anim-sheet class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
             <div class="flex items-start gap-3 px-5 py-4">
                 <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-red-50">
                     <svg class="h-5 w-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -272,22 +272,23 @@
                 menu.style.left = left + 'px';
             }
 
-            function resetDropdown(menu) {
-                menu.classList.add('hidden');
-                menu.style.top = '';
-                menu.style.left = '';
+            function resetDropdown(menu, fast) {
+                AppAnims.closeDrop(menu, function () {
+                    menu.style.top = '';
+                    menu.style.left = '';
+                }, fast !== false);
             }
 
-            function resetDropdowns(exceptMenu) {
+            function resetDropdowns(exceptMenu, fast) {
                 document.querySelectorAll('.dropdown-menu').forEach(function (menu) {
                     if (menu !== exceptMenu) {
-                        resetDropdown(menu);
+                        resetDropdown(menu, fast);
                     }
                 });
             }
 
             // Fixed menus don't follow the button on scroll/resize, so close them.
-            var closeMenus = function () { resetDropdowns(); };
+            var closeMenus = function () { resetDropdowns(null, true); };
             document.addEventListener('scroll', closeMenus, true);
             window.addEventListener('resize', closeMenus);
             document.addEventListener('keydown', function (e) {
@@ -301,15 +302,14 @@
 
                 if (trigger) {
                     var menu = trigger.nextElementSibling;
-                    var isOpen = !menu.classList.contains('hidden');
+                    var isOpen = !menu.classList.contains('hidden') && menu.dataset.animClosing !== '1';
 
-                    resetDropdowns();
+                    resetDropdowns(null, true);
 
                     if (!isOpen) {
-                        menu.classList.remove('hidden');
-                        // Anchor to the trigger; flip upward only when there is
-                        // no room below (viewport is the only boundary that matters
-                        // for position:fixed menus).
+                        AppAnims.openDrop(menu);
+                        // Anchor to the trigger after showing so geometry is measured
+                        // in the animated/visible state.
                         positionMenu(trigger, menu);
                     }
 
@@ -317,7 +317,7 @@
                 }
 
                 if (!e.target.closest('.dropdown-menu')) {
-                    resetDropdowns();
+                    resetDropdowns(null, true);
                 }
 
                 var row = e.target.closest('tr[data-href]');
@@ -439,18 +439,18 @@
             function openModal(btn) {
                 // Collapse the open action menu so the overlay is the only layer on top.
                 document.querySelectorAll('.dropdown-menu').forEach(function (menu) {
-                    menu.classList.add('hidden');
-                    menu.style.top = '';
-                    menu.style.left = '';
+                    AppAnims.closeDrop(menu, function () {
+                        menu.style.top = '';
+                        menu.style.left = '';
+                    }, true);
                 });
                 deleteForm = btn.closest('form');
-                modal.classList.remove('hidden');
+                AppAnims.openModal(modal);
                 modal.classList.add('flex');
                 confirmBtn.focus();
             }
             function closeModal() {
-                modal.classList.add('hidden');
-                modal.classList.remove('flex');
+                AppAnims.closeModal(modal);
             }
 
             document.querySelectorAll('[data-user-delete]').forEach(function (btn) {

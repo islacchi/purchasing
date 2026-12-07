@@ -119,7 +119,7 @@
                     </svg>
                 </button>
 
-                <div id="logsFilterMenu" role="group" aria-labelledby="logsFilterBtn" aria-hidden="true"
+                <div id="logsFilterMenu" data-anim-drop role="group" aria-labelledby="logsFilterBtn" aria-hidden="true"
                      class="hidden absolute left-0 top-full z-30 mt-2 w-64 rounded-lg border border-gray-200 bg-white py-2 shadow-lg">
                     <form method="GET" action="{{ route('settings.logs') }}" id="logsFilterForm" class="space-y-2 px-2">
                         <input type="hidden" name="search" value="{{ $search ?? '' }}">
@@ -287,26 +287,34 @@
             return;
         }
 
-        function setOpen(open) {
-            filterMenu.classList.toggle('hidden', !open);
-            filterBtn.setAttribute('aria-expanded', String(open));
-            filterMenu.setAttribute('aria-hidden', String(!open));
+        function setOpen(open, fast) {
+            if (open) {
+                AppAnims.openDrop(filterMenu);
+                filterBtn.setAttribute('aria-expanded', 'true');
+                filterMenu.setAttribute('aria-hidden', 'false');
+            } else {
+                AppAnims.closeDrop(filterMenu, function () {
+                    filterBtn.setAttribute('aria-expanded', 'false');
+                    filterMenu.setAttribute('aria-hidden', 'true');
+                }, fast !== false);
+            }
         }
 
         filterBtn.addEventListener('click', function (e) {
             e.stopPropagation();
-            setOpen(filterMenu.classList.contains('hidden'));
+            var isHidden = filterMenu.classList.contains('hidden') || filterMenu.dataset.animClosing === '1';
+            setOpen(isHidden, false);
         });
 
         document.addEventListener('click', function (e) {
             if (!filterWrap.contains(e.target)) {
-                setOpen(false);
+                setOpen(false, true);
             }
         });
 
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape' && !filterMenu.classList.contains('hidden')) {
-                setOpen(false);
+                setOpen(false, true);
                 filterBtn.focus();
             }
         });

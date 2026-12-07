@@ -39,7 +39,7 @@
                         </svg>
                     </button>
 
-                    <div id="quotationFilterMenu" role="group" aria-labelledby="quotationFilterBtn" aria-hidden="true"
+                    <div id="quotationFilterMenu" data-anim-drop role="group" aria-labelledby="quotationFilterBtn" aria-hidden="true"
                          class="hidden absolute left-0 top-full mt-2 z-30 w-64 rounded-lg border border-gray-200 bg-white py-2 shadow-lg">
                         <form method="GET" action="{{ route('quotation') }}" id="quotationFilterForm" class="space-y-2 px-2">
                             <input type="hidden" name="q" value="{{ $search ?? '' }}">
@@ -209,7 +209,7 @@
                                             absolutely positioned menu would be clipped (which cut off the
                                             Delete item on rows whose menu opened upward).
                                         --}}
-                                        <div data-quotation-menu
+                                        <div data-quotation-menu data-anim-drop
                                              role="menu"
                                              class="fixed z-50 hidden w-44 rounded-lg border border-gray-200 bg-white py-1 shadow-lg">
                                             @if ($quotation['status'] === 'Awaiting quote' || $quotation['orphaned'])
@@ -275,25 +275,31 @@
                 var filterBtn = document.getElementById('quotationFilterBtn');
                 var filterMenu = document.getElementById('quotationFilterMenu');
 
-                function closeFilterMenu() {
-                    filterMenu.classList.add('hidden');
-                    filterBtn.setAttribute('aria-expanded', 'false');
-                    filterMenu.setAttribute('aria-hidden', 'true');
+                function closeFilterMenu(fast) {
+                    AppAnims.closeDrop(filterMenu, function () {
+                        filterBtn.setAttribute('aria-expanded', 'false');
+                        filterMenu.setAttribute('aria-hidden', 'true');
+                    }, fast !== false);
                 }
 
                 if (filterWrap && filterBtn && filterMenu) {
                     filterBtn.addEventListener('click', function (e) {
                         e.stopPropagation();
-                        var isHidden = filterMenu.classList.toggle('hidden');
-                        filterBtn.setAttribute('aria-expanded', String(!isHidden));
-                        filterMenu.setAttribute('aria-hidden', String(isHidden));
+                        var isHidden = filterMenu.classList.contains('hidden') || filterMenu.dataset.animClosing === '1';
+                        if (isHidden) {
+                            AppAnims.openDrop(filterMenu);
+                            filterBtn.setAttribute('aria-expanded', 'true');
+                            filterMenu.setAttribute('aria-hidden', 'false');
+                        } else {
+                            closeFilterMenu(false);
+                        }
                     });
 
                     document.addEventListener('click', function (e) {
-                        if (!filterWrap.contains(e.target)) closeFilterMenu();
+                        if (!filterWrap.contains(e.target)) closeFilterMenu(true);
                     });
                     document.addEventListener('keydown', function (e) {
-                        if (e.key === 'Escape') closeFilterMenu();
+                        if (e.key === 'Escape') closeFilterMenu(true);
                     });
                 }
 
@@ -301,22 +307,27 @@
                 var openToggle = null;
                 var openMenu = null;
 
-                function closeMenu() {
+                function closeMenu(fast) {
                     if (!openMenu) return;
 
-                    openMenu.classList.add('hidden');
-                    openToggle.setAttribute('aria-expanded', 'false');
-
-                    // Clear the coordinates set while the menu was positioned,
-                    // so the next open starts from a clean slate.
-                    openMenu.style.top = '';
-                    openMenu.style.bottom = '';
-                    openMenu.style.left = '';
-                    openMenu.style.right = '';
-
-                    var cell = openToggle.closest('td');
-                    if (cell) cell.style.zIndex = '';
-
+                    var menu = openMenu;
+                    var toggle = openToggle;
+                    // Capture refs before cleanup; cleanup runs after exit (or sync for fast).
+                    AppAnims.closeDrop(menu, function () {
+                        toggle.setAttribute('aria-expanded', 'false');
+                        menu.style.top = '';
+                        menu.style.bottom = '';
+                        menu.style.left = '';
+                        menu.style.right = '';
+                        var cell = toggle.closest('td');
+                        if (cell) cell.style.zIndex = '';
+                        if (openMenu === menu) {
+                            openToggle = null;
+                            openMenu = null;
+                        }
+                    }, fast !== false);
+                    // Bookkeeping clears immediately so a new open can proceed; the
+                    // cleanup above is defensive for coords/aria/z-index.
                     openToggle = null;
                     openMenu = null;
                 }
@@ -356,15 +367,15 @@
                         event.stopPropagation();
 
                         var menu = toggle.parentElement.querySelector('[data-quotation-menu]');
-                        var wasOpen = openMenu === menu;
+                        var wasOpen = openMenu === menu && menu.dataset.animClosing !== '1';
 
-                        closeMenu();
+                        closeMenu(true);
                         if (wasOpen) return;
 
                         openToggle = toggle;
                         openMenu = menu;
 
-                        menu.classList.remove('hidden');
+                        AppAnims.openDrop(menu);
                         toggle.setAttribute('aria-expanded', 'true');
 
                         positionMenu(toggle, menu);
@@ -518,10 +529,10 @@
         @endpush
 
         {{-- Delete quotation confirmation modal --}}
-        <div id="quotationDeleteModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="quotationDeleteTitle">
-            <div id="quotationDeleteOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+        <div id="quotationDeleteModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="quotationDeleteTitle">
+            <div id="quotationDeleteOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-            <div class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+            <div data-anim-sheet class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
                 <div class="flex items-start gap-3 px-5 py-4">
                     <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-red-50">
                         <svg class="h-5 w-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -561,7 +572,7 @@
                 function openModal(btn) {
                     deleteForm = btn.closest('form');
                     summary.textContent = (btn.getAttribute('data-quotation-supplier') || 'This supplier') + ' quotation will be permanently deleted. This action cannot be undone.';
-                    modal.classList.remove('hidden');
+                    AppAnims.openModal(modal);
                     modal.classList.add('flex');
                     confirmBtn.focus();
                     // The confirmation modal's overlay takes over the action area;
@@ -569,8 +580,7 @@
                     if (window.__quotationCloseMenu) window.__quotationCloseMenu();
                 }
                 function closeModal() {
-                    modal.classList.add('hidden');
-                    modal.classList.remove('flex');
+                    AppAnims.closeModal(modal);
                 }
 
                 document.querySelectorAll('[data-quotation-delete]').forEach(function (btn) {

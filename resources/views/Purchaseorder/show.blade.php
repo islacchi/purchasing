@@ -454,10 +454,10 @@
         </div>
 
         {{-- Cancel purchase order confirmation modal --}}
-        <div id="poCancelModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="poCancelTitle">
-            <div id="poCancelOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+        <div id="poCancelModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="poCancelTitle">
+            <div id="poCancelOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-            <form id="poCancelForm" method="POST" action="{{ route('purchase-order.cancel', ['purchaseOrder' => $purchaseOrder->id]) }}" class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+            <form id="poCancelForm" data-anim-sheet method="POST" action="{{ route('purchase-order.cancel', ['purchaseOrder' => $purchaseOrder->id]) }}" class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
                 @csrf
                 <div class="flex items-start gap-3 px-5 py-4">
                     <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-red-50">
@@ -492,10 +492,10 @@
         </div>
 
         {{-- Delete purchase order confirmation modal --}}
-        <div id="poDeleteModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="poDeleteTitle">
-            <div id="poDeleteOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+        <div id="poDeleteModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="poDeleteTitle">
+            <div id="poDeleteOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-            <form id="poDeleteForm" method="POST" action="{{ route('purchase-order.destroy', ['purchaseOrder' => $purchaseOrder->id]) }}" class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+            <form id="poDeleteForm" data-anim-sheet method="POST" action="{{ route('purchase-order.destroy', ['purchaseOrder' => $purchaseOrder->id]) }}" class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
                 @csrf
                 @method('DELETE')
                 <div class="flex items-start gap-3 px-5 py-4">
@@ -528,10 +528,10 @@
     </div>
 
         {{-- Record receipt modal: asks how many units arrived this time --}}
-        <div id="poReceiveModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="poReceiveTitle">
-            <div id="poReceiveOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+        <div id="poReceiveModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="poReceiveTitle">
+            <div id="poReceiveOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-            <form id="poReceiveForm" method="POST" class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+            <form id="poReceiveForm" data-anim-sheet method="POST" class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
                 @csrf
                 <div class="flex items-start gap-3 px-5 py-4">
                     <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-teal-50">
@@ -576,10 +576,10 @@
 
         {{-- Record local purchase - quantity bought + price paid per outstanding line --}}
         @if ($isLocal && ! $poClosed)
-        <div id="poBoughtModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="poBoughtTitle">
-            <div id="poBoughtOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+        <div id="poBoughtModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="poBoughtTitle">
+            <div id="poBoughtOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-            <form id="poBoughtForm" method="POST" action="{{ route('purchase-order.bought', ['purchaseOrder' => $purchaseOrder->id]) }}"
+            <form id="poBoughtForm" data-anim-sheet method="POST" action="{{ route('purchase-order.bought', ['purchaseOrder' => $purchaseOrder->id]) }}"
                   class="relative flex max-h-[85vh] w-full max-w-2xl flex-col rounded-lg bg-white shadow-xl">
                 @csrf
                 {{-- Line details travel as one JSON payload so PHP's max_input_vars never applies (see the script below). --}}
@@ -721,7 +721,7 @@
             const receiveMax = document.getElementById('poReceiveMax');
 
             function openReceiveModal() {
-                receiveModal.classList.remove('hidden');
+                AppAnims.openModal(receiveModal);
                 receiveModal.classList.add('flex');
                 if (receiveQty) {
                     receiveQty.focus();
@@ -730,9 +730,9 @@
             }
 
             function closeReceiveModal(focusBack) {
-                receiveModal.classList.add('hidden');
-                receiveModal.classList.remove('flex');
-                if (focusBack) focusBack.focus();
+                AppAnims.closeModal(receiveModal, function () {
+                    if (focusBack) focusBack.focus();
+                });
             }
 
             if (receiveModal && receiveForm) {
@@ -798,7 +798,7 @@
 
             function openBoughtModal(trigger) {
                 if (!boughtModal) return;
-                boughtModal.classList.remove('hidden');
+                AppAnims.openModal(boughtModal);
                 boughtModal.classList.add('flex');
                 boughtTrigger = trigger || null;
 
@@ -848,9 +848,9 @@
             }
             function closeBoughtModal(focusBack) {
                 if (!boughtModal) return;
-                boughtModal.classList.add('hidden');
-                boughtModal.classList.remove('flex');
-                if (focusBack) focusBack.focus();
+                AppAnims.closeModal(boughtModal, function () {
+                    if (focusBack) focusBack.focus();
+                });
             }
 
             document.addEventListener('click', function (event) {
@@ -969,14 +969,14 @@
             const deleteDismiss = document.getElementById('poDeleteDismiss');
 
             function openModal(modal) {
-                modal.classList.remove('hidden');
+                AppAnims.openModal(modal);
                 modal.classList.add('flex');
             }
             function closeModal(modal, focusBack) {
                 if (! modal) return;
-                modal.classList.add('hidden');
-                modal.classList.remove('flex');
-                if (focusBack) focusBack.focus();
+                AppAnims.closeModal(modal, function () {
+                    if (focusBack) focusBack.focus();
+                });
             }
 
             if (cancelBtn) {

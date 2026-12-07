@@ -50,7 +50,7 @@
                     </svg>
                 </button>
 
-                <div id="itemCatalogFilterMenu" role="group" aria-labelledby="itemCatalogFilterBtn" aria-hidden="true"
+                <div id="itemCatalogFilterMenu" data-anim-drop role="group" aria-labelledby="itemCatalogFilterBtn" aria-hidden="true"
                      class="hidden absolute left-0 top-full mt-2 z-30 w-72 rounded-lg border border-gray-200 bg-white py-2 shadow-lg">
                     <form method="GET" action="{{ route('item-catalog') }}" id="itemCatalogFilterForm" class="space-y-2 px-2">
                         <input type="hidden" name="q" value="{{ $search }}">
@@ -331,24 +331,30 @@
         var filterBtn = document.getElementById('itemCatalogFilterBtn');
         var filterMenu = document.getElementById('itemCatalogFilterMenu');
 
-        function closeCatalogMenu() {
-            filterMenu.classList.add('hidden');
-            filterBtn.setAttribute('aria-expanded', 'false');
-            filterMenu.setAttribute('aria-hidden', 'true');
+        function closeCatalogMenu(fast) {
+            AppAnims.closeDrop(filterMenu, function () {
+                filterBtn.setAttribute('aria-expanded', 'false');
+                filterMenu.setAttribute('aria-hidden', 'true');
+            }, fast !== false);
         }
 
         if (filterWrap && filterBtn && filterMenu) {
             filterBtn.addEventListener('click', function (e) {
                 e.stopPropagation();
-                var isHidden = filterMenu.classList.toggle('hidden');
-                filterBtn.setAttribute('aria-expanded', String(!isHidden));
-                filterMenu.setAttribute('aria-hidden', String(isHidden));
+                var isHidden = filterMenu.classList.contains('hidden') || filterMenu.dataset.animClosing === '1';
+                if (isHidden) {
+                    AppAnims.openDrop(filterMenu);
+                    filterBtn.setAttribute('aria-expanded', 'true');
+                    filterMenu.setAttribute('aria-hidden', 'false');
+                } else {
+                    closeCatalogMenu(false);
+                }
             });
             document.addEventListener('click', function (e) {
-                if (!filterWrap.contains(e.target)) closeCatalogMenu();
+                if (!filterWrap.contains(e.target)) closeCatalogMenu(true);
             });
             document.addEventListener('keydown', function (e) {
-                if (e.key === 'Escape') closeCatalogMenu();
+                if (e.key === 'Escape') closeCatalogMenu(true);
             });
         }
     </script>

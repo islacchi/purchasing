@@ -44,7 +44,7 @@
                     </svg>
                 </button>
 
-                <div id="projectsFilterMenu" role="group" aria-labelledby="projectsFilterBtn" aria-hidden="true"
+                <div id="projectsFilterMenu" data-anim-drop role="group" aria-labelledby="projectsFilterBtn" aria-hidden="true"
                      class="hidden absolute left-0 top-full mt-2 z-10 w-64 rounded-lg border border-gray-200 bg-white py-2 shadow-lg">
                     <form method="GET" action="{{ route('projects') }}" id="projectsFilterForm" class="space-y-2 px-2">
                         <input type="hidden" name="q" value="{{ $search ?? '' }}">
@@ -458,25 +458,31 @@
             var filterBtn = document.getElementById('projectsFilterBtn');
             var filterMenu = document.getElementById('projectsFilterMenu');
 
-            function closeFilterMenu() {
-                filterMenu.classList.add('hidden');
-                filterBtn.setAttribute('aria-expanded', 'false');
-                filterMenu.setAttribute('aria-hidden', 'true');
+            function closeFilterMenu(fast) {
+                AppAnims.closeDrop(filterMenu, function () {
+                    filterBtn.setAttribute('aria-expanded', 'false');
+                    filterMenu.setAttribute('aria-hidden', 'true');
+                }, fast !== false);
             }
 
             if (filterWrap && filterBtn && filterMenu) {
                 filterBtn.addEventListener('click', function (e) {
                     e.stopPropagation();
-                    var isHidden = filterMenu.classList.toggle('hidden');
-                    filterBtn.setAttribute('aria-expanded', String(!isHidden));
-                    filterMenu.setAttribute('aria-hidden', String(isHidden));
+                    var isHidden = filterMenu.classList.contains('hidden') || filterMenu.dataset.animClosing === '1';
+                    if (isHidden) {
+                        AppAnims.openDrop(filterMenu);
+                        filterBtn.setAttribute('aria-expanded', 'true');
+                        filterMenu.setAttribute('aria-hidden', 'false');
+                    } else {
+                        closeFilterMenu(false);
+                    }
                 });
 
                 document.addEventListener('click', function (e) {
-                    if (!filterWrap.contains(e.target)) closeFilterMenu();
+                    if (!filterWrap.contains(e.target)) closeFilterMenu(true);
                 });
                 document.addEventListener('keydown', function (e) {
-                    if (e.key === 'Escape') closeFilterMenu();
+                    if (e.key === 'Escape') closeFilterMenu(true);
                 });
             }
 

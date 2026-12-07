@@ -373,10 +373,10 @@
     </div>{{-- /flex column --}}
 
     {{-- Delete prep list confirmation modal --}}
-    <div id="preplistDeleteModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="preplistDeleteTitle">
-        <div id="preplistDeleteOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+    <div id="preplistDeleteModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="preplistDeleteTitle">
+        <div id="preplistDeleteOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-        <div class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+        <div data-anim-sheet class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
             <div class="flex items-start gap-3 px-5 py-4">
                 <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-red-50">
                     <svg class="h-5 w-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -428,14 +428,14 @@
         const form = document.getElementById('preplistDeleteForm');
 
         function openModal() {
-            modal.classList.remove('hidden');
+            AppAnims.openModal(modal);
             modal.classList.add('flex');
             confirmBtn.focus();
         }
         function closeModal() {
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
-            if (btn) btn.focus();
+            AppAnims.closeModal(modal, function () {
+                if (btn) btn.focus();
+            });
         }
 
         if (btn) { btn.addEventListener('click', openModal); }

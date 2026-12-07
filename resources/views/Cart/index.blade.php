@@ -239,10 +239,10 @@
 
     {{-- Checkout confirmation modal --}}
     @if (! empty($grouped))
-        <div id="checkoutModal" class="fixed inset-0 z-[70] hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="checkoutTitle">
-            <div id="checkoutOverlay" class="absolute inset-0 bg-gray-900/60"></div>
+        <div id="checkoutModal" data-anim-modal class="fixed inset-0 z-[70] hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="checkoutTitle">
+            <div id="checkoutOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/60"></div>
 
-            <form id="checkoutForm" method="POST" action="{{ route('po-cart.checkout') }}"
+            <form id="checkoutForm" data-anim-sheet method="POST" action="{{ route('po-cart.checkout') }}"
                   class="relative w-full max-w-lg rounded-lg bg-white shadow-xl">
                 @csrf
                 {{-- Quantities travel as one JSON payload so PHP's max_input_vars never applies (see the script below). --}}
@@ -304,10 +304,10 @@
     @endif
 
     {{-- Clear cart confirmation modal --}}
-    <div id="clearCartModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="clearCartTitle">
-        <div id="clearCartOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+    <div id="clearCartModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="clearCartTitle">
+        <div id="clearCartOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-        <div class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+        <div data-anim-sheet class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
             <div class="flex items-start gap-3 px-5 py-4">
                 <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-red-50">
                     <svg class="h-5 w-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -349,7 +349,7 @@
         var overlay = document.getElementById('checkoutOverlay');
 
         function openModal() {
-            modal.classList.remove('hidden');
+            AppAnims.openModal(modal);
             modal.classList.add('flex');
             var first = modal.querySelector('input, textarea, button');
             if (first) {
@@ -357,8 +357,7 @@
             }
         }
         function closeModal() {
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
+            AppAnims.closeModal(modal);
         }
 
         openButtons.forEach(function (btn) {
@@ -583,14 +582,14 @@
         var form = document.getElementById('clearCartForm');
 
         function openModal() {
-            modal.classList.remove('hidden');
+            AppAnims.openModal(modal);
             modal.classList.add('flex');
             if (confirmBtn) confirmBtn.focus();
         }
         function closeModal() {
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
-            if (trigger) trigger.focus();
+            AppAnims.closeModal(modal, function () {
+                if (trigger) trigger.focus();
+            });
         }
 
         if (trigger) {

@@ -58,6 +58,12 @@
         }
         html.sidebar-expanded .flash-success-overlay { left: calc(16rem + 2rem); }
         .flash-success-overlay.is-hiding { opacity: 0; transform: translateY(-4px); }
+        /* Entry fade-in: mirrors the exit above (300ms) — the overlay renders
+         * transparent in the partial and transitions to visible once, at load
+         * (layout script strips `.flash-entering`). */
+        .flash-success-overlay.flash-entering { opacity: 0; transform: translateY(-4px); }
+        .flash-message { transition: opacity 200ms ease, transform 200ms ease; }
+        .flash-message.flash-msg-in { opacity: 0; transform: translateY(4px); }
 
         /* Admin-only "deadline notifications not set up" reminder: same geometry
          * as the success flash, but interactive (links/buttons) so it must
@@ -116,7 +122,7 @@
     </button>
 
     {{-- Profile dropdown --}}
-    <div id="userMenu" class="hidden absolute left-2 right-2 top-[calc(100%-8px)] z-[60] overflow-hidden rounded-lg bg-[#0e5266] shadow-xl ring-1 ring-white/10">
+    <div id="userMenu" data-anim-drop class="hidden absolute left-2 right-2 top-[calc(100%-8px)] z-[60] overflow-hidden rounded-lg bg-[#0e5266] shadow-xl ring-1 ring-white/10">
         <button type="button" id="signoutOpen" title="Sign out" aria-haspopup="dialog"
                 class="flex w-full items-center gap-2.5 px-3 py-2.5 text-sm font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white">
             <svg class="h-4 w-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -308,7 +314,7 @@
                                 </svg>
                             </button>
                             @if ($headerCartCount > 0)
-                                <span class="pointer-events-none absolute -top-1 -right-1 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-red-600 text-[10px] font-bold leading-none text-white">{{ $headerCartCount }}</span>
+                                <span data-anim-badge class="pointer-events-none absolute -top-1 -right-1 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-red-600 text-[10px] font-bold leading-none text-white">{{ $headerCartCount }}</span>
                             @endif
                         </div>
 
@@ -325,7 +331,7 @@
                     <span class="absolute -top-1 -right-1 bg-red-600 text-white text-[10px] font-bold rounded-full w-[18px] h-[18px] flex items-center justify-center">{{ $deliveryNotificationCount }}</span>
                 @endif
 
-                <div id="notifPanel" class="hidden absolute right-0 top-[calc(100%+10px)] w-72 bg-white rounded-lg shadow-xl overflow-hidden z-50">
+                <div id="notifPanel" data-anim-drop class="hidden absolute right-0 top-[calc(100%+10px)] w-72 bg-white rounded-lg shadow-xl overflow-hidden z-50">
                     <div class="px-4 py-2.5 bg-gray-50 border-b border-gray-200">
                         <p class="text-xs font-semibold text-gray-600 uppercase tracking-wide">Delivery deadlines approaching</p>
                     </div>
@@ -366,10 +372,10 @@
     </div>
 
     {{-- Cart quick view modal --}}
-    <div id="cartModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="cartModalTitle">
-        <div id="cartModalOverlay" class="absolute inset-0 bg-gray-900/60" data-close-cart></div>
+    <div id="cartModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="cartModalTitle">
+        <div id="cartModalOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/60" data-close-cart></div>
 
-        <div class="relative flex max-h-[82vh] w-full max-w-lg flex-col overflow-hidden rounded-lg bg-white shadow-xl">
+        <div data-anim-sheet class="relative flex max-h-[82vh] w-full max-w-lg flex-col overflow-hidden rounded-lg bg-white shadow-xl">
             <div class="flex shrink-0 items-center justify-between gap-3 border-b border-gray-100 px-5 py-3.5">
                 <div class="min-w-0">
                     <h3 id="cartModalTitle" class="text-base font-bold text-gray-900">Purchase order cart</h3>
@@ -451,10 +457,10 @@
     </div>
 
     {{-- Clear cart confirmation modal (header quick view) --}}
-    <div id="headerCartClearModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="headerCartClearTitle">
-        <div id="headerCartClearOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+    <div id="headerCartClearModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="headerCartClearTitle">
+        <div id="headerCartClearOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-        <div class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+        <div data-anim-sheet class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
             <div class="flex items-start gap-3 px-5 py-4">
                 <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-red-50">
                     <svg class="h-5 w-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -486,10 +492,10 @@
     <x-access-restricted-modal />
 
     {{-- Sign-out confirmation modal --}}
-    <div id="signoutModal" class="fixed inset-0 z-[70] hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="signoutModalTitle">
-        <div id="signoutModalOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+    <div id="signoutModal" data-anim-modal class="fixed inset-0 z-[70] hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="signoutModalTitle">
+        <div id="signoutModalOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-        <div class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+        <div data-anim-sheet class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
             <div class="flex items-start gap-3 px-5 py-4">
                 <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-red-50">
                     <svg class="h-5 w-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -519,6 +525,15 @@
     // Success flash overlay: fade out, then remove after a few seconds.
     // Overlays that start hidden (e.g. the PO create banner) manage their own timing.
     document.querySelectorAll('.flash-success-overlay:not(.hidden)').forEach(function (el) {
+        // Entry fade-in (mirror of the exit below): the overlay renders
+        // transparent in the partial and transitions in once, at load.
+        // Overlays that start hidden manage their own timing and are
+        // untouched here.
+        el.classList.remove('flash-entering');
+        var msg = el.querySelector('.flash-message');
+        if (msg) {
+            msg.classList.remove('flash-msg-in');
+        }
         setTimeout(function () {
             el.classList.add('is-hiding');
             setTimeout(function () { el.remove(); }, 350);
@@ -546,12 +561,17 @@
 
     notifBell.addEventListener('click', function (e) {
         e.stopPropagation();
-        notifPanel.classList.toggle('hidden');
+        if (AppAnims.isClosed(notifPanel)) {
+            AppAnims.openDrop(notifPanel);
+        } else {
+            AppAnims.closeDrop(notifPanel);
+        }
     });
 
     document.addEventListener('click', function (e) {
         if (!notifPanel.contains(e.target) && !notifBell.contains(e.target)) {
-            notifPanel.classList.add('hidden');
+            // Outside-click cascade: hide synchronously (fast path).
+            AppAnims.closeDrop(notifPanel, null, true);
         }
     });
 
@@ -568,18 +588,17 @@
         if (!cartModal) {
             return;
         }
-        cartModal.classList.remove('hidden');
-        cartModal.classList.add('flex');
+        AppAnims.openModal(cartModal);
         cartButton?.focus();
     }
 
     function closeCartModal() {
-        if (!cartModal || cartModal.classList.contains('hidden')) {
+        if (!cartModal || AppAnims.isClosed(cartModal)) {
             return;
         }
-        cartModal.classList.add('hidden');
-        cartModal.classList.remove('flex');
-        cartButton?.focus();
+        AppAnims.closeModal(cartModal, function () {
+            cartButton?.focus();
+        });
     }
 
     cartButton?.addEventListener('click', function (e) {
@@ -605,14 +624,21 @@
     });
 
     function closeUserMenu() {
-        userMenu.classList.add('hidden');
-        userMenuBtn.setAttribute('aria-expanded', 'false');
+        AppAnims.closeDrop(userMenu, function () {
+            userMenuBtn.setAttribute('aria-expanded', 'false');
+        });
     }
 
     userMenuBtn.addEventListener('click', function (e) {
         e.stopPropagation();
-        const isHidden = userMenu.classList.toggle('hidden');
-        userMenuBtn.setAttribute('aria-expanded', String(! isHidden));
+        if (AppAnims.isClosed(userMenu)) {
+            AppAnims.openDrop(userMenu);
+            userMenuBtn.setAttribute('aria-expanded', 'true');
+        } else {
+            AppAnims.closeDrop(userMenu, function () {
+                userMenuBtn.setAttribute('aria-expanded', 'false');
+            });
+        }
     });
 
     document.addEventListener('click', function (e) {
@@ -637,18 +663,17 @@
 
     function openSignoutModal() {
         closeUserMenu();
-        signoutModal.classList.remove('hidden');
-        signoutModal.classList.add('flex');
+        AppAnims.openModal(signoutModal);
         signoutCancel.focus();
     }
 
     function closeSignoutModal() {
-        if (signoutModal.classList.contains('hidden')) {
+        if (AppAnims.isClosed(signoutModal)) {
             return;
         }
-        signoutModal.classList.add('hidden');
-        signoutModal.classList.remove('flex');
-        userMenuBtn.focus();
+        AppAnims.closeModal(signoutModal, function () {
+            userMenuBtn.focus();
+        });
     }
 
     signoutOpen.addEventListener('click', openSignoutModal);
@@ -665,14 +690,13 @@
 
     if (headerCartClearModal) {
         function openHeaderCartClearModal() {
-            headerCartClearModal.classList.remove('hidden');
-            headerCartClearModal.classList.add('flex');
+            AppAnims.openModal(headerCartClearModal);
             headerCartClearConfirm?.focus();
         }
         function closeHeaderCartClearModal() {
-            headerCartClearModal.classList.add('hidden');
-            headerCartClearModal.classList.remove('flex');
-            headerCartClearBtn?.focus();
+            AppAnims.closeModal(headerCartClearModal, function () {
+                headerCartClearBtn?.focus();
+            });
         }
 
         headerCartClearBtn?.addEventListener('click', openHeaderCartClearModal);
@@ -688,6 +712,34 @@
         });
     }
 </script>
+@include('partials.animations')
+{{-- Cart badge pop: one-shot scale pulse on load when the header count has
+     changed since the last page view (persisted in localStorage). --}}
+@if ($headerCartCount > 0)
+<script>
+    (function () {
+        var badge = document.querySelector('#cartButton + span[data-anim-badge]');
+        if (!badge) {
+            return;
+        }
+        var current = badge.textContent.trim();
+        var last = null;
+        try {
+            last = localStorage.getItem('purchasing:lastCartCount');
+        } catch (e) {
+            last = null;
+        }
+        if (current !== last) {
+            AppAnims.pop(badge);
+        }
+        try {
+            localStorage.setItem('purchasing:lastCartCount', current);
+        } catch (e) {
+            // Storage unavailable: no recurrence guarantee, no hard failure.
+        }
+    })();
+</script>
+@endif
 @stack('scripts')
 </body>
 </html>

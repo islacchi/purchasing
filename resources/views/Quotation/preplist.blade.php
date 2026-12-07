@@ -456,10 +456,10 @@
     </div>
 
     {{-- Remove-from-cart confirmation modal --}}
-    <div id="cartItemModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="cartItemModalTitle">
-        <div id="cartItemModalOverlay" class="absolute inset-0 bg-gray-900/50" data-close-cart-item></div>
+    <div id="cartItemModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="cartItemModalTitle">
+        <div id="cartItemModalOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50" data-close-cart-item></div>
 
-        <div class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+        <div data-anim-sheet class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
             <div class="flex items-start gap-3 px-5 py-4">
                 <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-teal-50">
                     <svg class="h-5 w-5 text-[#2a7a94]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -491,10 +491,10 @@
     </div>
 
     {{-- Switch-supplier confirmation modal --}}
-    <div id="swapSupplierModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="swapSupplierTitle">
-        <div class="absolute inset-0 bg-gray-900/50" data-close-swap-modal></div>
+    <div id="swapSupplierModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="swapSupplierTitle">
+        <div data-anim-overlay class="absolute inset-0 bg-gray-900/50" data-close-swap-modal></div>
 
-        <div class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+        <div data-anim-sheet class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
             <div class="flex items-start gap-3 px-5 py-4">
                 <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-amber-50">
                     <svg class="h-5 w-5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -567,12 +567,11 @@
                     form.setAttribute('action', '{{ url('/cart/items') }}/' + cartItemId);
                 }
 
-                modal.classList.remove('hidden');
+                AppAnims.openModal(modal);
                 modal.classList.add('flex');
             }
             function closeModal() {
-                modal.classList.add('hidden');
-                modal.classList.remove('flex');
+                AppAnims.closeModal(modal);
             }
 
             Array.prototype.forEach.call(triggers, function (trigger) {
@@ -615,12 +614,11 @@
                     itemId.value = trigger.getAttribute('data-quotation-item-id') || '';
                 }
 
-                modal.classList.remove('hidden');
+                AppAnims.openModal(modal);
                 modal.classList.add('flex');
             }
             function closeModal() {
-                modal.classList.add('hidden');
-                modal.classList.remove('flex');
+                AppAnims.closeModal(modal);
             }
 
             Array.prototype.forEach.call(triggers, function (trigger) {

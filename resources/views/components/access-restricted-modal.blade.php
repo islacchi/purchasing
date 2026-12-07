@@ -2,11 +2,12 @@
      data-access-restricted-modal-toggle. Include once per page. --}}
 
 <div id="accessRestrictedModal"
+     data-anim-modal
      class="hidden fixed inset-0 z-[70] items-center justify-center p-4"
      role="dialog" aria-modal="true" aria-labelledby="accessRestrictedTitle">
-    <div class="absolute inset-0 bg-gray-900/50" data-access-restricted-overlay></div>
+    <div data-anim-overlay class="absolute inset-0 bg-gray-900/50" data-access-restricted-overlay></div>
 
-    <div class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+    <div data-anim-sheet class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
         <div class="flex items-start gap-3 px-5 py-4">
             @include('partials.restricted-notice', [
                 'title' => 'Access restricted',
@@ -38,13 +39,11 @@
         var ok = document.getElementById('accessRestrictedOk');
 
         function openModal() {
-            modal.classList.remove('hidden');
-            modal.classList.add('flex');
+            AppAnims.openModal(modal);
             if (ok) ok.focus();
         }
         function closeModal() {
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
+            AppAnims.closeModal(modal);
         }
 
         document.addEventListener('click', function (e) {

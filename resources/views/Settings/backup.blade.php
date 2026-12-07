@@ -243,9 +243,9 @@
     </div>
 
     {{-- Restore confirmation modal --}}
-    <div id="backupRestoreModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="backupRestoreTitle">
-        <div id="backupRestoreOverlay" class="absolute inset-0 bg-gray-900/60"></div>
-        <form method="POST" action="{{ route('settings.backup.restore') }}" class="relative w-full max-w-md overflow-hidden rounded-lg bg-white shadow-xl">
+    <div id="backupRestoreModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="backupRestoreTitle">
+        <div id="backupRestoreOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/60"></div>
+        <form method="POST" action="{{ route('settings.backup.restore') }}" data-anim-sheet class="relative w-full max-w-md overflow-hidden rounded-lg bg-white shadow-xl">
             @csrf
             <input type="hidden" id="restoreFileInput" name="file" value="">
             <div class="flex items-start gap-3 border-b border-gray-100 px-5 py-4">
@@ -290,10 +290,10 @@
     </div>
 
     {{-- Delete back-up confirmation modal --}}
-    <div id="backupDeleteModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="backupDeleteTitle">
-        <div id="backupDeleteOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+    <div id="backupDeleteModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="backupDeleteTitle">
+        <div id="backupDeleteOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-        <div class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+        <div data-anim-sheet class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
             <div class="flex items-start gap-3 px-5 py-4">
                 <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-red-50">
                     <svg class="h-5 w-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -360,14 +360,13 @@
                 }
                 phraseInput.value = '';
                 confirmBtn.disabled = true;
-                modal.classList.remove('hidden');
+                AppAnims.openModal(modal);
                 modal.classList.add('flex');
                 phraseInput.focus();
             }
 
             function closeModal() {
-                modal.classList.add('hidden');
-                modal.classList.remove('flex');
+                AppAnims.closeModal(modal);
             }
 
             openButtons.forEach(function (btn) {
@@ -410,13 +409,12 @@
 
             function openModal(btn) {
                 deleteForm = btn.closest('form');
-                modal.classList.remove('hidden');
+                AppAnims.openModal(modal);
                 modal.classList.add('flex');
                 confirmBtn.focus();
             }
             function closeModal() {
-                modal.classList.add('hidden');
-                modal.classList.remove('flex');
+                AppAnims.closeModal(modal);
             }
 
             document.querySelectorAll('[data-backup-delete]').forEach(function (btn) {

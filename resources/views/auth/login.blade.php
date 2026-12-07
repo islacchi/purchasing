@@ -41,5 +41,6 @@
         <p class="text-xs text-gray-400 text-center mt-4">Sign in with your account credentials.</p>
     </div>
 
+    @include('partials.animations')
 </body>
 </html>

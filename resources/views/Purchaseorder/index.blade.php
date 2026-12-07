@@ -89,7 +89,7 @@
                     </svg>
                 </button>
 
-                <div id="poFilterMenu" role="group" aria-labelledby="poFilterBtn" aria-hidden="true"
+                <div id="poFilterMenu" data-anim-drop role="group" aria-labelledby="poFilterBtn" aria-hidden="true"
                      class="hidden absolute left-0 top-full mt-2 z-30 w-64 rounded-lg border border-gray-200 bg-white py-2 shadow-lg">
                     <form method="GET" action="{{ route('purchase-order') }}" id="poFilterForm" class="space-y-2 px-2">
                         <input type="hidden" name="q" value="{{ $search }}">
@@ -220,7 +220,7 @@
                                             </svg>
                                         </button>
 
-                                        <div data-po-menu
+                                        <div data-po-menu data-anim-drop
                                              class="hidden absolute right-0 top-full mt-2 w-48 rounded-lg border border-gray-200 bg-white py-1 shadow-lg z-30">
                                             <a href="{{ route('purchase-order.show', ['purchaseOrder' => $po['id']]) }}"
                                                role="menuitem"
@@ -299,10 +299,10 @@
         </div>
 
         {{-- Cancel order confirmation modal --}}
-        <div id="poCancelModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="poCancelTitle">
-            <div id="poCancelOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+        <div id="poCancelModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="poCancelTitle">
+            <div id="poCancelOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-            <form id="poCancelForm" method="POST" class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+            <form id="poCancelForm" data-anim-sheet method="POST" class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
                 @csrf
                 <div class="flex items-start gap-3 px-5 py-4">
                     <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-red-50">
@@ -337,10 +337,10 @@
         </div>
 
         {{-- Delete order confirmation modal --}}
-        <div id="poDeleteModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="poDeleteTitle">
-            <div id="poDeleteOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+        <div id="poDeleteModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="poDeleteTitle">
+            <div id="poDeleteOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-            <form id="poDeleteForm" method="POST" class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+            <form id="poDeleteForm" data-anim-sheet method="POST" class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
                 @csrf
                 @method('DELETE')
                 <div class="flex items-start gap-3 px-5 py-4">
@@ -379,21 +379,24 @@
             const MENU_GAP = 8;      // space between the button and the menu
             const VIEW_MARGIN = 8;   // keep the menu this far from the viewport edge
 
-            function closeMenus() {
+            function closeMenus(fast) {
                 triggers.forEach(function (trigger) {
                     const menu = trigger.parentElement.querySelector('[data-po-menu]');
-                    menu.classList.add('hidden');
-                    menu.classList.remove('po-menu-floating');
-                    menu.style.top = '';
-                    menu.style.left = '';
-                    trigger.setAttribute('aria-expanded', 'false');
-                    trigger.closest('td').classList.remove('po-menu-open');
+                    if (!menu) return;
+                    AppAnims.closeDrop(menu, function () {
+                        menu.classList.remove('po-menu-floating');
+                        menu.style.top = '';
+                        menu.style.left = '';
+                        trigger.setAttribute('aria-expanded', 'false');
+                        const td = trigger.closest('td');
+                        if (td) td.classList.remove('po-menu-open');
+                    }, fast !== false);
                 });
             }
 
             function openMenu(trigger, menu) {
                 // Show it first so its real height can be measured.
-                menu.classList.remove('hidden');
+                AppAnims.openDrop(menu);
                 menu.classList.add('po-menu-floating');
 
                 const triggerRect = trigger.getBoundingClientRect();
@@ -421,7 +424,8 @@
                 menu.style.left = left + 'px';
 
                 trigger.setAttribute('aria-expanded', 'true');
-                trigger.closest('td').classList.add('po-menu-open');
+                const td = trigger.closest('td');
+                if (td) td.classList.add('po-menu-open');
             }
 
             triggers.forEach(function (trigger) {
@@ -429,9 +433,9 @@
                     event.stopPropagation();
 
                     const menu = trigger.parentElement.querySelector('[data-po-menu]');
-                    const isOpen = !menu.classList.contains('hidden');
+                    const isOpen = menu && !menu.classList.contains('hidden') && menu.dataset.animClosing !== '1';
 
-                    closeMenus();
+                    closeMenus(true);
 
                     if (!isOpen) {
                         openMenu(trigger, menu);
@@ -441,20 +445,20 @@
 
             document.addEventListener('click', function (event) {
                 if (!event.target.closest('[data-po-menu]') && !event.target.closest('[data-po-menu-toggle]')) {
-                    closeMenus();
+                    closeMenus(true);
                 }
             });
 
             document.addEventListener('keydown', function (event) {
                 if (event.key === 'Escape') {
-                    closeMenus();
+                    closeMenus(true);
                 }
             });
 
             // The menu is anchored to the viewport while open, so close it
             // rather than let it drift away from its row.
-            window.addEventListener('scroll', closeMenus, true);
-            window.addEventListener('resize', closeMenus);
+            window.addEventListener('scroll', function () { closeMenus(true); }, true);
+            window.addEventListener('resize', function () { closeMenus(true); });
 
             // --- Row navigation ---
             document.querySelectorAll('tr[data-href]').forEach(function (row) {
@@ -485,25 +489,31 @@
             const filterBtn = document.getElementById('poFilterBtn');
             const filterMenu = document.getElementById('poFilterMenu');
 
-            function closeFilterMenu() {
-                filterMenu.classList.add('hidden');
-                filterBtn.setAttribute('aria-expanded', 'false');
-                filterMenu.setAttribute('aria-hidden', 'true');
+            function closeFilterMenu(fast) {
+                AppAnims.closeDrop(filterMenu, function () {
+                    filterBtn.setAttribute('aria-expanded', 'false');
+                    filterMenu.setAttribute('aria-hidden', 'true');
+                }, fast !== false);
             }
 
             if (filterWrap && filterBtn && filterMenu) {
                 filterBtn.addEventListener('click', function (e) {
                     e.stopPropagation();
-                    const isHidden = filterMenu.classList.toggle('hidden');
-                    filterBtn.setAttribute('aria-expanded', String(!isHidden));
-                    filterMenu.setAttribute('aria-hidden', String(isHidden));
+                    const isHidden = filterMenu.classList.contains('hidden') || filterMenu.dataset.animClosing === '1';
+                    if (isHidden) {
+                        AppAnims.openDrop(filterMenu);
+                        filterBtn.setAttribute('aria-expanded', 'true');
+                        filterMenu.setAttribute('aria-hidden', 'false');
+                    } else {
+                        closeFilterMenu(false);
+                    }
                 });
 
                 document.addEventListener('click', function (e) {
-                    if (!filterWrap.contains(e.target)) closeFilterMenu();
+                    if (!filterWrap.contains(e.target)) closeFilterMenu(true);
                 });
                 document.addEventListener('keydown', function (e) {
-                    if (e.key === 'Escape') closeFilterMenu();
+                    if (e.key === 'Escape') closeFilterMenu(true);
                 });
             }
 
@@ -515,16 +525,14 @@
             const cancelDismiss = document.getElementById('poCancelDismiss');
 
             function closeCancelModal() {
-                cancelModal.classList.add('hidden');
-                cancelModal.classList.remove('flex');
+                AppAnims.closeModal(cancelModal);
             }
 
             Array.prototype.forEach.call(document.querySelectorAll('[data-po-cancel]'), function (btn) {
                 btn.addEventListener('click', function () {
                     cancelForm.action = btn.closest('form').action;
                     cancelNumber.textContent = btn.getAttribute('data-po-number') || 'This purchase order';
-                    cancelModal.classList.remove('hidden');
-                    cancelModal.classList.add('flex');
+                    AppAnims.openModal(cancelModal);
                     if (closeMenus) closeMenus();
                 });
             });
@@ -540,16 +548,14 @@
             const deleteDismiss = document.getElementById('poDeleteDismiss');
 
             function closeDeleteModal() {
-                deleteModal.classList.add('hidden');
-                deleteModal.classList.remove('flex');
+                AppAnims.closeModal(deleteModal);
             }
 
             Array.prototype.forEach.call(document.querySelectorAll('[data-po-delete]'), function (btn) {
                 btn.addEventListener('click', function () {
                     deleteForm.action = btn.closest('form').action;
                     deleteNumber.textContent = btn.getAttribute('data-po-number') || 'This purchase order';
-                    deleteModal.classList.remove('hidden');
-                    deleteModal.classList.add('flex');
+                    AppAnims.openModal(deleteModal);
                     closeMenus();
                 });
             });

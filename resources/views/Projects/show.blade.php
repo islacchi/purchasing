@@ -348,9 +348,9 @@
     </div>
 
     {{-- Print preview modal --}}
-    <div id="printPreviewModal" class="screen-only hidden fixed inset-0 z-[70] items-center justify-center p-4 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="printPreviewTitle">
-        <div id="printPreviewOverlay" class="absolute inset-0 bg-gray-900/60"></div>
-        <div class="relative flex h-[85vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">
+    <div id="printPreviewModal" data-anim-modal class="screen-only hidden fixed inset-0 z-[70] items-center justify-center p-4 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="printPreviewTitle">
+        <div id="printPreviewOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/60"></div>
+        <div data-anim-sheet class="relative flex h-[85vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">
             <div class="flex items-center justify-between border-b border-gray-200 px-5 py-3">
                 <div>
                     <h3 id="printPreviewTitle" class="text-sm font-semibold text-gray-900">Print preview</h3>
@@ -386,10 +386,10 @@
     </div>
 
     {{-- Delete project confirmation modal --}}
-    <div id="projectDeleteModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="projectDeleteTitle">
-        <div id="projectDeleteOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+    <div id="projectDeleteModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="projectDeleteTitle">
+        <div id="projectDeleteOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-        <div class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+        <div data-anim-sheet class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
             <div class="flex items-start gap-3 px-5 py-4">
                 <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-red-50">
                     <svg class="h-5 w-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -430,14 +430,14 @@
             var overlay = document.getElementById('printPreviewOverlay');
 
             function openModal() {
-                modal.classList.remove('hidden');
+                AppAnims.openModal(modal);
                 modal.classList.add('flex');
                 printBtn.focus();
             }
             function closeModal() {
-                modal.classList.add('hidden');
-                modal.classList.remove('flex');
-                if (openBtn) openBtn.focus();
+                AppAnims.closeModal(modal, function () {
+                    if (openBtn) openBtn.focus();
+                });
             }
 
             function sanitizeFilename(name) {
@@ -486,14 +486,14 @@
             const form = document.getElementById('projectDeleteForm');
 
             function openModal() {
-                modal.classList.remove('hidden');
+                AppAnims.openModal(modal);
                 modal.classList.add('flex');
                 confirmBtn.focus();
             }
             function closeModal() {
-                modal.classList.add('hidden');
-                modal.classList.remove('flex');
-                if (btn) btn.focus();
+                AppAnims.closeModal(modal, function () {
+                    if (btn) btn.focus();
+                });
             }
 
             if (btn) {

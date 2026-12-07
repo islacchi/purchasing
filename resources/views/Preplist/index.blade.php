@@ -49,7 +49,7 @@
                 </svg>
             </button>
 
-            <div id="preplistFilterMenu" role="group" aria-labelledby="preplistFilterBtn" aria-hidden="true"
+            <div id="preplistFilterMenu" data-anim-drop role="group" aria-labelledby="preplistFilterBtn" aria-hidden="true"
                  class="hidden absolute left-0 top-full mt-2 z-30 w-64 rounded-lg border border-gray-200 bg-white py-2 shadow-lg">
                 <form method="GET" action="{{ route('preplist') }}" id="preplistFilterForm" class="space-y-2 px-2">
                     <input type="hidden" name="q" value="{{ $search ?? '' }}">
@@ -206,7 +206,7 @@
                                             <path d="M12 8a2 2 0 100-4 2 2 0 000 4zm0 6a2 2 0 100-4 2 2 0 000 4zm0 6a2 2 0 100-4 2 2 0 000 4z"/>
                                         </svg>
                                     </button>
-                                    <div class="dropdown-menu hidden fixed w-36 bg-white rounded-lg shadow-lg border border-gray-200 z-[70] py-1">
+                                    <div data-anim-drop class="dropdown-menu hidden fixed w-36 bg-white rounded-lg shadow-lg border border-gray-200 z-[70] py-1">
                                         <a href="{{ route('preplist.edit', ['preplist' => $preplist->id]) }}"
                                            class="dropdown-action w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
                                            title="Edit">
@@ -262,10 +262,10 @@
     </div>
 
     {{-- Delete prep list confirmation modal --}}
-    <div id="preplistDeleteModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="preplistDeleteTitle">
-        <div id="preplistDeleteOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+    <div id="preplistDeleteModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="preplistDeleteTitle">
+        <div id="preplistDeleteOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-        <div class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+        <div data-anim-sheet class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
             <div class="flex items-start gap-3 px-5 py-4">
                 <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-red-50">
                     <svg class="h-5 w-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -297,25 +297,31 @@
         var filterBtn = document.getElementById('preplistFilterBtn');
         var filterMenu = document.getElementById('preplistFilterMenu');
 
-        function closeFilterMenu() {
-            filterMenu.classList.add('hidden');
-            filterBtn.setAttribute('aria-expanded', 'false');
-            filterMenu.setAttribute('aria-hidden', 'true');
+        function closeFilterMenu(fast) {
+            AppAnims.closeDrop(filterMenu, function () {
+                filterBtn.setAttribute('aria-expanded', 'false');
+                filterMenu.setAttribute('aria-hidden', 'true');
+            }, fast !== false);
         }
 
         if (filterWrap && filterBtn && filterMenu) {
             filterBtn.addEventListener('click', function (e) {
                 e.stopPropagation();
-                var isHidden = filterMenu.classList.toggle('hidden');
-                filterBtn.setAttribute('aria-expanded', String(!isHidden));
-                filterMenu.setAttribute('aria-hidden', String(isHidden));
+                var isHidden = filterMenu.classList.contains('hidden') || filterMenu.dataset.animClosing === '1';
+                if (isHidden) {
+                    AppAnims.openDrop(filterMenu);
+                    filterBtn.setAttribute('aria-expanded', 'true');
+                    filterMenu.setAttribute('aria-hidden', 'false');
+                } else {
+                    closeFilterMenu(false);
+                }
             });
 
             document.addEventListener('click', function (e) {
-                if (!filterWrap.contains(e.target)) closeFilterMenu();
+                if (!filterWrap.contains(e.target)) closeFilterMenu(true);
             });
             document.addEventListener('keydown', function (e) {
-                if (e.key === 'Escape') closeFilterMenu();
+                if (e.key === 'Escape') closeFilterMenu(true);
             });
         }
 
@@ -344,22 +350,30 @@
             menu.style.left = left + 'px';
         }
 
+        function resetDropdown(menu, fast) {
+            AppAnims.closeDrop(menu, function () {
+                menu.style.top = '';
+                menu.style.left = '';
+            }, fast !== false);
+        }
+        function resetDropdowns(fast) {
+            document.querySelectorAll('.dropdown-menu').forEach(function (m) {
+                resetDropdown(m, fast);
+            });
+        }
+
         // Three-dots action dropdown toggling
         document.querySelectorAll('.dropdown-trigger').forEach(function (trigger) {
             trigger.addEventListener('click', function (e) {
                 e.stopPropagation();
                 const menu = this.nextElementSibling;
-                const isOpen = !menu.classList.contains('hidden');
+                const isOpen = !menu.classList.contains('hidden') && menu.dataset.animClosing !== '1';
 
-                // Close all open dropdowns first
-                document.querySelectorAll('.dropdown-menu').forEach(function (m) {
-                    m.classList.add('hidden');
-                    m.style.top = '';
-                    m.style.left = '';
-                });
+                // Close all open dropdowns first (fast, to avoid cascades).
+                resetDropdowns(true);
 
                 if (!isOpen) {
-                    menu.classList.remove('hidden');
+                    AppAnims.openDrop(menu);
                     positionMenu(trigger, menu);
                 }
             });
@@ -368,21 +382,13 @@
         // Close dropdown when clicking outside
         document.addEventListener('click', function (e) {
             if (!e.target.closest('.dropdown-trigger')) {
-                document.querySelectorAll('.dropdown-menu').forEach(function (m) {
-                    m.classList.add('hidden');
-                });
+                resetDropdowns(true);
             }
         });
 
         // Menus are fixed-position: close them on scroll (capture, so the
         // inner <main> scroller is seen) and on resize.
-        var closeMenus = function () {
-            document.querySelectorAll('.dropdown-menu').forEach(function (m) {
-                m.classList.add('hidden');
-                m.style.top = '';
-                m.style.left = '';
-            });
-        };
+        var closeMenus = function () { resetDropdowns(true); };
         document.addEventListener('scroll', closeMenus, true);
         window.addEventListener('resize', closeMenus);
         document.addEventListener('keydown', function (e) {
@@ -425,13 +431,16 @@
 
             function openModal(btn) {
                 deleteForm = btn.closest('form');
-                modal.classList.remove('hidden');
+                // Collapse any open row action menu (fast) so it doesn't linger under the modal.
+                document.querySelectorAll('.dropdown-menu').forEach(function (m) {
+                    AppAnims.closeDrop(m, function () { m.style.top = ''; m.style.left = ''; }, true);
+                });
+                AppAnims.openModal(modal);
                 modal.classList.add('flex');
                 confirmBtn.focus();
             }
             function closeModal() {
-                modal.classList.add('hidden');
-                modal.classList.remove('flex');
+                AppAnims.closeModal(modal);
             }
 
             document.querySelectorAll('[data-preplist-delete]').forEach(function (btn) {

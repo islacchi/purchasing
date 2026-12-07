@@ -232,7 +232,8 @@
                             </button>
                         </div>
                     </div>
-                    <div id="itemRows" class="lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+                    <div id="itemRows" class="lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
+                         data-suggestions-url="{{ route('projects.item-suggestions') }}">
                         <div class="sticky top-0 z-10 grid grid-cols-[2.5rem_2fr_1.1fr_0.8fr_0.45fr_0.8fr_0.8fr_1fr_0.9fr_44px] gap-2 bg-[#0e5266] px-3 py-2">
                             <div class="text-center text-[10px] font-semibold uppercase tracking-wider text-white">Item no.</div>
                             <div class="text-[10px] font-semibold uppercase tracking-wider text-white">Description</div>
@@ -262,6 +263,7 @@
                             <input type="text" name="items[{{ $i }}][description]" value="{{ $item['description'] ?? '' }}"
                                    {{ $locked ? 'readonly' : '' }}
                                    title="{{ $lockTitle }}"
+                                   autocomplete="off"
                                    class="{{ $fieldClass }} {{ $locked ? 'pr-7' : '' }}">
                             @if ($locked)
                                 <svg class="locked-indicator pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -344,10 +346,10 @@
 
 
         {{-- Delete items confirmation modal --}}
-        <div id="itemsDeleteModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="itemsDeleteTitle">
-            <div id="itemsDeleteOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+        <div id="itemsDeleteModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="itemsDeleteTitle">
+            <div id="itemsDeleteOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-            <div class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+            <div data-anim-sheet class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
                 <div class="flex items-start gap-3 px-5 py-4">
                     <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-red-50">
                         <svg class="h-5 w-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -374,10 +376,10 @@
         </div>
 
         {{-- Paste items from a spreadsheet (bulk add) --}}
-        <div id="pasteItemsModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="pasteItemsTitle">
-            <div id="pasteItemsOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+        <div id="pasteItemsModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="pasteItemsTitle">
+            <div id="pasteItemsOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-            <div class="relative w-full max-w-3xl rounded-lg bg-white shadow-xl">
+            <div data-anim-sheet class="relative w-full max-w-3xl rounded-lg bg-white shadow-xl">
                 <div class="flex items-center justify-between border-b border-gray-100 px-5 py-4">
                     <div>
                         <h3 id="pasteItemsTitle" class="text-base font-bold text-gray-900">Paste items</h3>
@@ -470,6 +472,9 @@
         </div>
     </form>
     </div>
+
+    {{-- Typeahead for item descriptions: previously added items fill the row. --}}
+    @include('partials.item-suggestions')
 
 @endsection
 
@@ -711,14 +716,13 @@
             const n = tickedCheckboxes().length;
             modalSummary.textContent =
                 n + ' selected item' + (n > 1 ? 's' : '') + ' will be removed from this project. This action cannot be undone.';
-            modal.classList.remove('hidden');
+            AppAnims.openModal(modal);
             modal.classList.add('flex');
             modalConfirm.focus();
         }
 
         function closeDeleteModal() {
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
+            AppAnims.closeModal(modal);
         }
 
         modalCancel.addEventListener('click', closeDeleteModal);
@@ -1161,7 +1165,7 @@
             }
 
             function openModal() {
-                modal.classList.remove('hidden');
+                AppAnims.openModal(modal);
                 modal.classList.add('flex');
                 parsed = null;
                 textArea.value = '';
@@ -1175,8 +1179,7 @@
             }
 
             function closeModal() {
-                modal.classList.add('hidden');
-                modal.classList.remove('flex');
+                AppAnims.closeModal(modal);
             }
 
             function updateRowCount() {

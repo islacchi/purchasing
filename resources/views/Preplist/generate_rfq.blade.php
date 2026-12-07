@@ -144,10 +144,10 @@
         </p>
     </div>
     {{-- Supplier item preview modal (read-only) --}}
-    <div id="supplierModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="supplierModalTitle">
-        <div id="supplierModalOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+    <div id="supplierModal" data-anim-modal class="fixed inset-0 z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="supplierModalTitle">
+        <div id="supplierModalOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-        <div class="relative bg-white rounded-lg shadow-xl w-full max-w-lg max-h-[80vh] flex flex-col">
+        <div data-anim-sheet class="relative bg-white rounded-lg shadow-xl w-full max-w-lg max-h-[80vh] flex flex-col">
             <div class="flex items-center justify-between px-5 py-4 border-b border-gray-100">
                 <h3 id="supplierModalTitle" class="text-lg font-bold text-gray-900">Supplier</h3>
                 <button type="button" id="supplierModalClose" class="text-gray-400 hover:text-gray-600 transition-colors cursor-pointer" title="Close" aria-label="Close">
@@ -367,15 +367,15 @@
                     });
                 }
 
-                modal.classList.remove('hidden');
+                AppAnims.openModal(modal);
                 modal.classList.add('flex');
                 document.body.style.overflow = 'hidden';
             }
 
             function closeSupplierModal() {
-                modal.classList.add('hidden');
-                modal.classList.remove('flex');
-                document.body.style.overflow = '';
+                AppAnims.closeModal(modal, function () {
+                    document.body.style.overflow = '';
+                });
             }
 
             document.getElementById('supplierModalClose').addEventListener('click', closeSupplierModal);

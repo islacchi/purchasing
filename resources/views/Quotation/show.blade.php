@@ -509,12 +509,12 @@
         </div>
 
         {{-- Remove quotation confirmation modal --}}
-        <div id="quotationRemoveModal" class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="quotationRemoveTitle">
-            <div id="quotationRemoveOverlay" class="absolute inset-0 bg-gray-900/50"></div>
+        <div id="quotationRemoveModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="quotationRemoveTitle">
+            <div id="quotationRemoveOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
             @if (($removeBlockedReason ?? null) === null)
                 {{-- Confirmation state: the supplier's file and prices will go. --}}
-                <div class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+                <div data-anim-sheet class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
                     <div class="flex items-start gap-3 px-5 py-4">
                         <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-red-50">
                             <svg class="h-5 w-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -545,7 +545,7 @@
                 </div>
             @else
                 {{-- Blocked state: explain why it cannot be removed instead of confirming. --}}
-                <div class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+                <div data-anim-sheet class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
                     <div class="flex items-start gap-3 px-5 py-4">
                         @include('partials.restricted-notice', [
                             'title' => $removeAccessDenied ? 'Access restricted' : 'This quotation cannot be removed',
@@ -577,7 +577,7 @@
             const form = document.getElementById('quotationRemoveForm');
 
             function openModal() {
-                modal.classList.remove('hidden');
+                AppAnims.openModal(modal);
                 modal.classList.add('flex');
                 if (confirmBtn) {
                     confirmBtn.focus();
@@ -586,9 +586,9 @@
                 }
             }
             function closeModal() {
-                modal.classList.add('hidden');
-                modal.classList.remove('flex');
-                if (btn) btn.focus();
+                AppAnims.closeModal(modal, function () {
+                    if (btn) btn.focus();
+                });
             }
 
             if (btn) {

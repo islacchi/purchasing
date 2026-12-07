@@ -96,7 +96,7 @@
                                             <circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>
                                         </svg>
                                     </button>
-                                    <div class="dropdown-menu hidden fixed w-36 bg-white rounded-lg border border-gray-200 shadow-lg z-[70] py-1">
+                                    <div data-anim-drop class="dropdown-menu hidden fixed w-36 bg-white rounded-lg border border-gray-200 shadow-lg z-[70] py-1">
                                         @if (auth()->user()?->canModule('entities', 'manage'))
                                             <a href="{{ route('entities.edit', ['type' => 'procuring_entity', 'id' => $entity['id']]) }}"
                                                class="dropdown-action w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50" title="Edit">
@@ -211,7 +211,7 @@
                                             <circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/>
                                         </svg>
                                     </button>
-                                    <div class="dropdown-menu hidden fixed w-36 bg-white rounded-lg border border-gray-200 shadow-lg z-[70] py-1">
+                                    <div data-anim-drop class="dropdown-menu hidden fixed w-36 bg-white rounded-lg border border-gray-200 shadow-lg z-[70] py-1">
                                         @if (auth()->user()?->canModule('entities', 'manage'))
                                             <a href="{{ route('entities.edit', ['type' => 'supplier', 'id' => $supplier['id']]) }}"
                                                class="dropdown-action w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50" title="Edit">
@@ -298,24 +298,31 @@
                 });
             });
 
-            function resetDropdown(menu) {
-                menu.classList.add('hidden');
-                menu.style.left = '';
-                menu.style.top = '';
+            function resetDropdown(menu, fast) {
+                AppAnims.closeDrop(menu, function () {
+                    menu.style.left = '';
+                    menu.style.top = '';
+                }, fast !== false);
+            }
+
+            function resetDropdowns(fast) {
+                document.querySelectorAll('.dropdown-menu').forEach(function (menu) {
+                    resetDropdown(menu, fast);
+                });
             }
 
             document.querySelectorAll('.dropdown-trigger').forEach(function (trigger) {
                 trigger.addEventListener('click', function (e) {
                     const menu = this.nextElementSibling;
-                    const isOpen = !menu.classList.contains('hidden');
+                    const isOpen = !menu.classList.contains('hidden') && menu.dataset.animClosing !== '1';
 
-                    document.querySelectorAll('.dropdown-menu').forEach(resetDropdown);
+                    resetDropdowns(true);
 
                     if (isOpen) {
                         return;
                     }
 
-                    menu.classList.remove('hidden');
+                    AppAnims.openDrop(menu);
 
                     // Render the menu with position: fixed so the table's
                     // overflow clipping cannot cut it off. Align its right
@@ -343,20 +350,20 @@
             // Menus are fixed-position; close them on any scroll (capture so we
             // catch the inner <main> scroller) or resize.
             window.addEventListener('scroll', function () {
-                document.querySelectorAll('.dropdown-menu').forEach(resetDropdown);
+                resetDropdowns(true);
             }, true);
             window.addEventListener('resize', function () {
-                document.querySelectorAll('.dropdown-menu').forEach(resetDropdown);
+                resetDropdowns(true);
             });
             document.addEventListener('keydown', function (e) {
                 if (e.key === 'Escape') {
-                    document.querySelectorAll('.dropdown-menu').forEach(resetDropdown);
+                    resetDropdowns(true);
                 }
             });
 
             document.addEventListener('click', function (e) {
                 if (!e.target.closest('.dropdown-trigger')) {
-                    document.querySelectorAll('.dropdown-menu').forEach(resetDropdown);
+                    resetDropdowns(true);
                 }
             });
 
