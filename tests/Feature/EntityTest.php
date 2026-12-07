@@ -225,7 +225,7 @@ class EntityTest extends TestCase
             ->delete(route('entities.destroy', ['type' => 'procuring_entity', 'id' => $entity->id]))
             ->assertRedirect(route('entities', ['tab' => 'entities']));
 
-        $this->assertSoftDeleted('procuring_entities', [
+        $this->assertDatabaseMissing('procuring_entities', [
             'id' => $entity->id,
         ]);
     }
@@ -263,7 +263,7 @@ class EntityTest extends TestCase
             ->delete(route('entities.destroy', ['type' => 'supplier', 'id' => $supplier->id]))
             ->assertRedirect(route('entities', ['tab' => 'suppliers']));
 
-        $this->assertSoftDeleted('suppliers', [
+        $this->assertDatabaseMissing('suppliers', [
             'id' => $supplier->id,
         ]);
     }

@@ -10,6 +10,7 @@ use App\Models\PreplistItemSource;
 use App\Models\ProcuringEntity;
 use App\Models\Project;
 use App\Models\ProjectItem;
+use App\Models\PurchaseOrderItemAllocation;
 use App\Support\ActivityLogger;
 use App\Support\BoxQuantity;
 use App\Support\Pagination;
@@ -348,10 +349,10 @@ class ProjectController extends Controller
             ->whereIn('project_item_id', $projectItemIds)
             ->with('preplistItem.preplist')
             ->get()
-            // Sources whose prep list no longer exists (soft-deleted or
-            // gone) must not keep a project line locked — an orphaned source
-            // is not a live procurement promise any more.
-            ->filter(fn (PreplistItemSource $source) => $source->preplistItem?->preplist !== null && ! $source->preplistItem?->preplist?->trashed())
+            // Sources whose prep list no longer exists must not keep a
+            // project line locked — an orphaned source is not a live
+            // procurement promise any more.
+            ->filter(fn (PreplistItemSource $source) => $source->preplistItem?->preplist !== null)
             ->groupBy('project_item_id')
             ->map(function ($group) {
                 return $group
@@ -641,6 +642,7 @@ class ProjectController extends Controller
 
                 if (isset($sourced[$match->id])) {
                     $match->update(['item_no' => $index + 1]);
+
                     continue; // Locked line — keep the stored values untouched.
                 }
 
@@ -687,7 +689,7 @@ class ProjectController extends Controller
                     continue;
                 }
 
-                if (\App\Models\PurchaseOrderItemAllocation::query()
+                if (PurchaseOrderItemAllocation::query()
                     ->where('project_item_id', $projectItem->id)
                     ->exists()) {
                     $blocked[] = $projectItem->item?->name ?? 'Item';

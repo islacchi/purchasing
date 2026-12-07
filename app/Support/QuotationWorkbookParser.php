@@ -18,9 +18,9 @@ use ZipArchive;
 class QuotationWorkbookParser
 {
     /**
-     * Read the worksheet and return the parsed item rows.
+     * Read the worksheet and return the supplier name plus the parsed item rows.
      *
-     * @return array<int, array{description: string, brand: string|null, expiry: string|null, unit_price: float|null, supplier_box_size: int|null, supplier_unit: string|null}>
+     * @return array{supplier: string|null, items: array<int, array{description: string, unit: string|null, brand: string|null, expiry: string|null, unit_price: float|null, supplier_box_size: int|null, supplier_unit: string|null}>}
      */
     public static function parse(string $path): array
     {
@@ -92,6 +92,7 @@ class QuotationWorkbookParser
 
             $parsed[] = [
                 'description' => $description,
+                'unit' => self::unitValue(isset($columns['unit']) ? ($cells[$columns['unit']] ?? null) : null),
                 'brand' => self::brandValue(self::findCell($row, $columns['brand']), $sharedStrings),
                 'expiry' => self::expiryFromCell(
                     self::findCell($row, $columns['expiry']),
@@ -112,7 +113,34 @@ class QuotationWorkbookParser
             throw new RuntimeException('No item rows were found in the uploaded file.');
         }
 
-        return $parsed;
+        return [
+            'supplier' => self::supplierName($rows, $sharedStrings),
+            'items' => $parsed,
+        ];
+    }
+
+    /**
+     * The supplier the returned quotation file belongs to. The RFQ template
+     * carries the supplier name on a fixed row (row 12, column B); blank or
+     * missing means the file carries no supplier name.
+     *
+     * @param  array<int, \SimpleXMLElement>  $rows
+     * @param  array<int, string>  $sharedStrings
+     */
+    private static function supplierName(array $rows, array $sharedStrings): ?string
+    {
+        foreach ($rows as $row) {
+            if ((int) $row['r'] !== 12) {
+                continue;
+            }
+
+            $cells = self::rowCells($row, $sharedStrings);
+            $name = trim((string) ($cells['B'] ?? ''));
+
+            return $name === '' ? null : $name;
+        }
+
+        return null;
     }
 
     /**
@@ -177,7 +205,7 @@ class QuotationWorkbookParser
 
         if ($newBoxed) {
             return isset($cells['G']) && trim((string) $cells['G']) === 'Unit Price (PHP)'
-                ? ['unit_price' => 'G', 'brand' => 'F', 'expiry' => 'H', 'supplier_box' => 'I', 'supplier_unit' => 'J']
+                ? ['unit' => 'C', 'unit_price' => 'G', 'brand' => 'F', 'expiry' => 'H', 'supplier_box' => 'I', 'supplier_unit' => 'J']
                 : null;
         }
 
@@ -485,5 +513,21 @@ class QuotationWorkbookParser
         }
 
         return round((float) $cleaned, 2);
+    }
+
+    /**
+     * The requirement unit stated on an item row, trimmed and null when the
+     * layout carries no unit column (the boxless layout keeps the unit on the
+     * item itself, so it is not restated per row).
+     */
+    private static function unitValue(?string $raw): ?string
+    {
+        if ($raw === null) {
+            return null;
+        }
+
+        $value = trim($raw);
+
+        return $value === '' ? null : $value;
     }
 }

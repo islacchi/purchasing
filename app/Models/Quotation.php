@@ -90,9 +90,9 @@ class Quotation extends Model
 
     /**
      * The prep list items this quotation tracks: the items requested in the
-     * latest RFQ plus any line the supplier has already priced. Quotations
-     * created before per-item selection was stored fall back to the whole
-     * prep list so their existing behaviour does not change.
+     * latest RFQ plus any line the supplier has already priced within that
+     * scope. Quotations created before per-item selection was stored fall back
+     * to the whole prep list so their existing behaviour does not change.
      *
      * @return list<int>
      */
@@ -104,12 +104,23 @@ class Quotation extends Model
             $requested = $this->preplist?->items->pluck('id')->all() ?? [];
         }
 
+        $requestedIds = collect($requested)
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
         $priced = $this->relationLoaded('items')
             ? $this->items->whereNotNull('unit_price')->pluck('preplist_item_id')->all()
             : $this->quotedItems()->pluck('preplist_item_id')->all();
 
-        return collect($requested)
-            ->merge($priced)
+        $pricedInScope = collect($priced)
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn ($id) => in_array($id, $requestedIds, true))
+            ->unique()
+            ->values()
+            ->all();
+
+        return collect($requestedIds)
+            ->merge($pricedInScope)
             ->map(fn ($id) => (int) $id)
             ->unique()
             ->values()

@@ -4,15 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\ProcuringEntity;
 use App\Models\Project;
-use App\Models\PurchaseOrderItem;
 use App\Models\PurchaseOrder;
+use App\Models\PurchaseOrderItem;
 use App\Models\Quotation;
 use App\Models\Supplier;
 use App\Support\ActivityLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 class EntityController extends Controller
 {
@@ -263,7 +262,7 @@ class EntityController extends Controller
                         .', and cannot be deleted.']);
             }
         } else {
-            $projectCount = Project::withTrashed()->where('procuring_entity_id', $entity->id)->count();
+            $projectCount = Project::where('procuring_entity_id', $entity->id)->count();
 
             if ($projectCount > 0) {
                 return redirect()
@@ -286,24 +285,12 @@ class EntityController extends Controller
     }
 
     /**
-     * Ensure no soft-deleted supplier holds the given name.
-     *
-     * The unique index on suppliers.name covers every row including trashed
-     * ones, so the validation rule (which skips soft deletes) can pass while
-     * the INSERT/UPDATE would still explode at the database level. Check
-     * first and give the operator an actionable message instead.
+     * Supplier name uniqueness is enforced by the database unique index, so no
+     * extra trashed-supplier check is needed now that soft deletes are removed.
      */
     private function assertNoOnlyTrashedSupplier(string $name): void
     {
-        $existingDeleted = Supplier::onlyTrashed()
-            ->where('name', $name)
-            ->first();
-
-        if ($existingDeleted) {
-            throw ValidationException::withMessages([
-                'name' => 'A supplier named "'.$existingDeleted->name.'" was deleted. Ask an administrator about restoring it.',
-            ]);
-        }
+        // Intentionally empty — soft deletes removed; unique index is the guard.
     }
 
     /**

@@ -654,7 +654,7 @@ class ProjectTest extends TestCase
             ->delete(route('projects.destroy', ['project' => $project->id]))
             ->assertRedirect(route('projects'));
 
-        $this->assertSoftDeleted('projects', [
+        $this->assertDatabaseMissing('projects', [
             'id' => $project->id,
         ]);
     }
@@ -678,7 +678,7 @@ class ProjectTest extends TestCase
             ->delete(route('projects.destroy', ['project' => $project->id]))
             ->assertSessionHasErrors('project');
 
-        $this->assertNull(Project::withTrashed()->find($project->id)->deleted_at);
+        $this->assertDatabaseHas('projects', ['id' => $project->id]);
 
         $this->actingAs($user)
             ->get(route('projects.show', ['project' => $project->id]))
