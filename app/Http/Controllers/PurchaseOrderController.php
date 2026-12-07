@@ -342,7 +342,8 @@ class PurchaseOrderController extends Controller
             'quotation.preplist',
             'items.item',
             'items.receipts.receiver',
-            'items.allocations',
+            'items.receipts.allocations',
+            'items.allocations.projectItem.project',
             'items.preplistItem.sources.projectItem.item',
         ]);
 
@@ -509,6 +510,8 @@ class PurchaseOrderController extends Controller
         $expected = $request->validate([
             'received_qty' => ['nullable', 'integer', 'min:1'],
             'expected_received' => ['nullable', 'boolean'],
+            'delegations' => ['nullable', 'array'],
+            'delegations.*' => ['integer', 'min:0'],
         ]);
 
         if (isset($expected['expected_received']) && (bool) $expected['expected_received'] !== $purchaseOrderItem->isReceived()) {
@@ -533,8 +536,61 @@ class PurchaseOrderController extends Controller
                 ->withErrors(['purchase_order' => 'Enter a received quantity between 1 and '.$remaining.' for this line.']);
         }
 
-        DB::transaction(function () use ($request, $purchaseOrder, $purchaseOrderItem, $qty) {
-            PurchaseReceipts::finalize($purchaseOrderItem, $request->user()->id, $qty);
+        // A line shared by several projects asks the receiver where the stock
+        // should go. The delegation must account for the whole delivery; the
+        // modal prefills a proportional split, but the user can override it.
+        $delegations = null;
+
+        if (array_key_exists('delegations', $expected)) {
+            $purchaseOrderItem->loadMissing('allocations.projectItem.project', 'receipts.allocations');
+
+            if ($purchaseOrderItem->allocations->count() > 1) {
+                $recipients = collect(PurchaseReceipts::recipients($purchaseOrderItem))->keyBy('id');
+
+                $unknown = collect($expected['delegations'] ?? [])
+                    ->keys()
+                    ->map(fn ($id) => (int) $id)
+                    ->reject(fn ($id) => $recipients->has($id));
+
+                if ($unknown->isNotEmpty()) {
+                    return redirect()
+                        ->route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id])
+                        ->withErrors(['purchase_order' => 'One of the selected projects is no longer part of this line. Refresh the page and try again.']);
+                }
+
+                $submitted = collect($expected['delegations'] ?? [])
+                    ->mapWithKeys(fn ($value, $id) => [(int) $id => (int) $value])
+                    ->filter(fn ($value) => $value > 0);
+
+                if ((int) $submitted->sum() !== $qty) {
+                    return redirect()
+                        ->route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id])
+                        ->withErrors(['purchase_order' => 'Assign the full received quantity across the projects ('.$submitted->sum().' of '.$qty.' assigned).'])
+                        ->withInput();
+                }
+
+                // Never let a project receive more than its own requirement
+                // still needs — the modal caps its inputs, and the server
+                // enforces the same limit for stale pages / crafted posts.
+                foreach ($submitted as $projectItemId => $delegatedQty) {
+                    $recipient = $recipients->get((int) $projectItemId);
+
+                    if ($recipient === null || $delegatedQty <= (int) $recipient['limit']) {
+                        continue;
+                    }
+
+                    return redirect()
+                        ->route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id])
+                        ->withErrors(['purchase_order' => 'The project "'.$recipient['label'].'" only needs '.$recipient['limit'].' more '.$recipient['unit'].' — reduce its share.'])
+                        ->withInput();
+                }
+
+                $delegations = $submitted->all();
+            }
+        }
+
+        DB::transaction(function () use ($request, $purchaseOrder, $purchaseOrderItem, $qty, $delegations) {
+            PurchaseReceipts::finalize($purchaseOrderItem, $request->user()->id, $qty, false, $delegations);
 
             $this->refreshReceiptStatus($purchaseOrder);
 

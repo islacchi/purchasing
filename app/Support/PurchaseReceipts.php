@@ -22,8 +22,12 @@ final class PurchaseReceipts
      * @param  bool  $allowOverage  When true, a bought quantity may exceed the
      *                              ordered quantity (box-driven purchases can cover
      *                              a full box beyond the outstanding need).
+     * @param  array<int, int>|null  $delegations  Project item id => quantity
+     *                              assigned by the user. When omitted the
+     *                              receipt keeps the historical proportional
+     *                              split across the line's allocations.
      */
-    public static function finalize(PurchaseOrderItem $line, int $userId, int $qty, bool $allowOverage = false): void
+    public static function finalize(PurchaseOrderItem $line, int $userId, int $qty, bool $allowOverage = false, ?array $delegations = null): void
     {
         $remaining = $line->trackedInPieces() ? $line->remainingPieces() : $line->remainingQty();
 
@@ -37,16 +41,172 @@ final class PurchaseReceipts
             );
         }
 
-        DB::transaction(function () use ($line, $userId, $qty) {
-            PurchaseOrderReceipt::create([
+        $delegations = is_array($delegations) ? array_filter($delegations, fn ($value) => (int) $value > 0) : [];
+
+        DB::transaction(function () use ($line, $userId, $qty, $delegations) {
+            $receipt = PurchaseOrderReceipt::create([
                 'purchase_order_item_id' => $line->id,
                 'received_by' => $userId,
                 'received_qty' => $qty,
                 'received_on' => today(),
             ]);
 
+            if ($delegations !== []) {
+                foreach ($delegations as $projectItemId => $delegatedQty) {
+                    $receipt->allocations()->create([
+                        'project_item_id' => (int) $projectItemId,
+                        'qty' => (int) $delegatedQty,
+                    ]);
+                }
+
+                self::applyDelegations($line, $delegations);
+
+                return;
+            }
+
             self::bumpStock($line, $qty);
         });
+    }
+
+    /**
+     * The project items a receipt can be delegated to, together with how much
+     * of each planned allocation is still unassigned.
+     *
+     * Quantities use the same unit as the receive form (base pieces for
+     * piece-tracked lines, plain units otherwise).
+     *
+     * @return array<int, array{id: int, label: string, reference: ?string, allocated: int, delegated: int, remaining: int, limit: int, unit: string}>
+     */
+    public static function recipients(PurchaseOrderItem $line): array
+    {
+        $line->loadMissing('item', 'allocations.projectItem.item', 'allocations.projectItem.project', 'receipts.allocations');
+
+        $delegated = self::delegatedByProjectItem($line);
+        $tracked = $line->trackedInPieces();
+        $unit = $tracked ? 'pcs' : ($line->item?->unit ?? 'units');
+
+        return $line->allocations
+            ->sortBy('id')
+            ->map(function ($allocation) use ($delegated, $tracked, $unit) {
+                $allocated = (int) $allocation->qty;
+                $already = (int) ($delegated[$allocation->project_item_id] ?? 0);
+                $project = $allocation->projectItem?->project;
+                $projectItem = $allocation->projectItem;
+
+                // The most this project can still take before its own
+                // requirement is covered. Piece-tracked lines count in base
+                // pieces; plain lines count in the requirement unit (boxes
+                // for boxed items), the same unit as the receive form.
+                $limit = $projectItem === null
+                    ? 0
+                    : ($tracked ? $projectItem->remainingPieces() : $projectItem->remainingQuantity());
+
+                return [
+                    'id' => (int) $allocation->project_item_id,
+                    'label' => $project?->title ?? 'Project removed',
+                    'reference' => $project?->reference_no,
+                    'allocated' => $allocated,
+                    'delegated' => $already,
+                    'remaining' => max(0, $allocated - $already),
+                    'limit' => max(0, (int) $limit),
+                    'unit' => $unit,
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * How much of the line's received quantity has already gone to each
+     * project item, in the receipt's unit.
+     *
+     * Explicit receipt delegations are summed directly. Receipts recorded
+     * before delegation existed fall back to the proportional split that was
+     * used to bump their stock.
+     *
+     * @return array<int, int>
+     */
+    public static function delegatedByProjectItem(PurchaseOrderItem $line): array
+    {
+        $line->loadMissing('allocations', 'receipts.allocations');
+
+        $allocations = $line->allocations->values();
+        $delegated = [];
+        $legacyTotal = 0;
+
+        foreach ($line->receipts as $receipt) {
+            if ($receipt->allocations->isNotEmpty()) {
+                foreach ($receipt->allocations as $allocation) {
+                    $projectItemId = (int) $allocation->project_item_id;
+                    $delegated[$projectItemId] = ($delegated[$projectItemId] ?? 0) + (int) $allocation->qty;
+                }
+
+                continue;
+            }
+
+            $legacyTotal += (int) $receipt->received_qty;
+        }
+
+        if ($legacyTotal > 0 && $allocations->isNotEmpty()) {
+            $denominator = (int) $allocations->sum('qty') ?: (int) $line->orderedPieces() ?: 1;
+            $shares = self::split($allocations, $denominator, $legacyTotal);
+
+            foreach ($allocations as $index => $allocation) {
+                $projectItemId = (int) $allocation->project_item_id;
+                $delegated[$projectItemId] = ($delegated[$projectItemId] ?? 0) + (int) ($shares[$index] ?? 0);
+            }
+        }
+
+        return $delegated;
+    }
+
+    /**
+     * Bump on-hand stock for a receipt according to the project items the
+     * receiving user explicitly chose.
+     *
+     * @param  array<int, int>  $delegations
+     */
+    public static function applyDelegations(PurchaseOrderItem $line, array $delegations): void
+    {
+        $line->loadMissing('allocations.projectItem.item');
+
+        $allocations = $line->allocations->keyBy('project_item_id');
+        $tracked = $line->trackedInPieces();
+
+        foreach ($delegations as $projectItemId => $qty) {
+            $qty = (int) $qty;
+
+            if ($qty < 1) {
+                continue;
+            }
+
+            $projectItem = $allocations->get((int) $projectItemId)?->projectItem;
+
+            if (! $projectItem) {
+                continue;
+            }
+
+            $deltaPieces = $tracked
+                ? $qty
+                : BoxQuantity::toPieces($qty, $projectItem->boxSize());
+
+            if ($deltaPieces < 1) {
+                continue;
+            }
+
+            $newStock = $projectItem->inStockPieces() + $deltaPieces;
+
+            $newStatus = match (true) {
+                $projectItem->requiredPieces() > 0 && $newStock >= $projectItem->requiredPieces() => 'fulfilled',
+                $newStock > 0 => 'partial',
+                default => $projectItem->fulfillment_status,
+            };
+
+            $projectItem->update([
+                'in_stock' => $newStock,
+                'fulfillment_status' => $newStatus,
+            ]);
+        }
     }
 
     /**

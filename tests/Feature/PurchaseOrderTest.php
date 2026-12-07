@@ -674,6 +674,160 @@ class PurchaseOrderTest extends TestCase
         $this->assertTrue($line->isReceived());
     }
 
+    public function test_receiving_a_shared_line_asks_where_to_delegate_the_stock(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $projectOne = $this->project($user, $entity, ['title' => 'Delegation Project One', 'reference_no' => 'RF-2026-0701']);
+        $projectTwo = $this->project($user, $entity, ['title' => 'Delegation Project Two', 'reference_no' => 'RF-2026-0702']);
+
+        $item = $this->item(['name' => 'DelegatedItemAlpha']);
+        $projectItemOne = $this->projectItem($projectOne, $item, ['quantity' => 30]);
+        $projectItemTwo = $this->projectItem($projectTwo, $item, ['quantity' => 20]);
+        $supplier = Supplier::firstOrCreate(['name' => 'Delegating Supplier']);
+
+        $preplist = $this->compile($user, [
+            'name' => 'Shared line batch',
+            'sources' => [$projectItemOne->id, $projectItemTwo->id],
+            'shelf_life' => [$projectItemOne->id => 6, $projectItemTwo->id => 6],
+        ]);
+
+        $preplistItem = PreplistItem::firstOrFail();
+
+        $quotation = Quotation::create([
+            'preplist_id' => $preplist->id,
+            'supplier_id' => $supplier->id,
+            'created_by' => $user->id,
+            'rfq_number' => 'RFQ-'.now()->year.'-0701',
+            'generated_at' => now(),
+        ]);
+
+        $quotationItem = QuotationItem::create([
+            'quotation_id' => $quotation->id,
+            'preplist_item_id' => $preplistItem->id,
+            'min_remaining_months' => 6,
+            'unit_price' => 100.00,
+            'quoted_at' => now(),
+        ]);
+
+        $this->actingAs($user)
+            ->post(route('purchase-order.store'), [
+                'quotation_id' => $quotation->id,
+                'items' => [
+                    $quotationItem->id => [
+                        'quotation_item_id' => (string) $quotationItem->id,
+                        'included' => '1',
+                        'qty' => '25',
+                        'min_remaining_months' => '6',
+                    ],
+                ],
+            ])
+            ->assertOk();
+
+        $purchaseOrder = PurchaseOrder::query()->latest('id')->firstOrFail();
+        $line = $purchaseOrder->items()->firstOrFail();
+        $purchaseOrder->update(['status' => PurchaseOrder::STATUS_SENT, 'issued_on' => today()]);
+
+        // The shared line exposes its project destinations to the receive
+        // modal so the receiver can choose where the stock lands.
+        $this->actingAs($user)
+            ->get(route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id]))
+            ->assertOk()
+            ->assertSee('data-po-recipients', false)
+            ->assertSee('Delegation Project One');
+
+        // The source projects need 30 and 20, so a 25-unit order allocates
+        // 15 to the first project and the remainder to the second.
+        $this->assertDatabaseHas('purchase_order_item_allocations', [
+            'purchase_order_item_id' => $line->id,
+            'project_item_id' => $projectItemOne->id,
+            'qty' => 15,
+        ]);
+        $this->assertDatabaseHas('purchase_order_item_allocations', [
+            'purchase_order_item_id' => $line->id,
+            'project_item_id' => $projectItemTwo->id,
+            'qty' => 10,
+        ]);
+
+        // A project can never receive more than its own remaining
+        // requirement: project two only needs 20 units, so a 25-unit share is
+        // refused even though it matches the line's outstanding quantity.
+        $this->actingAs($user)
+            ->post(route('purchase-order.receive', [
+                'purchaseOrder' => $purchaseOrder->id,
+                'purchaseOrderItem' => $line->id,
+            ]), [
+                'received_qty' => 25,
+                'delegations' => [
+                    $projectItemOne->id => 0,
+                    $projectItemTwo->id => 25,
+                ],
+            ])
+            ->assertSessionHasErrors('purchase_order');
+
+        $this->assertSame(0, $line->receipts()->count());
+
+        // The whole delivery must be assigned before it is recorded.
+        $this->actingAs($user)
+            ->post(route('purchase-order.receive', [
+                'purchaseOrder' => $purchaseOrder->id,
+                'purchaseOrderItem' => $line->id,
+            ]), [
+                'received_qty' => 10,
+                'delegations' => [
+                    $projectItemOne->id => 4,
+                    $projectItemTwo->id => 4,
+                ],
+            ])
+            ->assertSessionHasErrors('purchase_order');
+
+        $this->assertSame(0, $line->receipts()->count());
+
+        // First delivery: 10 units, delegated 8 to project one and 2 to two.
+        $this->actingAs($user)
+            ->post(route('purchase-order.receive', [
+                'purchaseOrder' => $purchaseOrder->id,
+                'purchaseOrderItem' => $line->id,
+            ]), [
+                'received_qty' => 10,
+                'delegations' => [
+                    $projectItemOne->id => 8,
+                    $projectItemTwo->id => 2,
+                ],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(8, (int) $projectItemOne->fresh()->in_stock);
+        $this->assertSame(2, (int) $projectItemTwo->fresh()->in_stock);
+
+        // Second delivery: the remaining 15 units, delegated 12 to project
+        // one and 3 to project two.
+        $this->actingAs($user)
+            ->post(route('purchase-order.receive', [
+                'purchaseOrder' => $purchaseOrder->id,
+                'purchaseOrderItem' => $line->id,
+            ]), [
+                'received_qty' => 15,
+                'delegations' => [
+                    $projectItemOne->id => 12,
+                    $projectItemTwo->id => 3,
+                ],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(20, (int) $projectItemOne->fresh()->in_stock);
+        $this->assertSame(5, (int) $projectItemTwo->fresh()->in_stock);
+
+        $this->assertDatabaseHas('purchase_order_receipt_allocations', [
+            'project_item_id' => $projectItemOne->id,
+            'qty' => 8,
+        ]);
+        $this->assertDatabaseHas('purchase_order_receipt_allocations', [
+            'project_item_id' => $projectItemTwo->id,
+            'qty' => 3,
+        ]);
+    }
+
     public function test_receipt_quantity_cannot_exceed_the_outstanding_quantity(): void
     {
         $user = $this->admin();
