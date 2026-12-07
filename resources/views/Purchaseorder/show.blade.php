@@ -50,6 +50,21 @@
         $canManagePurchaseOrder = auth()->user()?->canModule('purchase-order', 'manage') ?? false;
         $poClosed = in_array($purchaseOrder->status, [\App\Models\PurchaseOrder::STATUS_COMPLETED, \App\Models\PurchaseOrder::STATUS_CANCELLED], true);
 
+        // A partly received order can still be cancelled — but only for what
+        // never arrived. The modal spells that lacking quantity out.
+        $hasReceivedStock = $items->contains(fn ($item) => $item->receivedQty() > 0);
+        $lackingLines = $items->filter(fn ($item) => $item->remainingPieces() > 0)->values();
+        $lackingSummaries = $lackingLines->map(function ($item) {
+            $unit = $item->trackedInPieces() ? 'pcs' : ($item->item?->unit ?? 'units');
+
+            return number_format($item->remainingPieces()).' '.$unit;
+        });
+        $cancelHeadline = $hasReceivedStock && $lackingLines->isNotEmpty()
+            ? ($lackingLines->count() === 1
+                ? 'Cancel order for the lacking '.number_format($lackingLines->first()->remainingPieces()).'?'
+                : 'Cancel order for the lacking quantities?')
+            : 'Cancel purchase order?';
+
         $supplierName = $supplier?->name ?? 'Supplier removed';
 
         $initials = collect(explode(' ', $supplierName))
@@ -311,6 +326,12 @@
                                 $receiveRecipients = $item->allocations->count() > 1
                                     ? \App\Support\PurchaseReceipts::recipients($item)
                                     : [];
+
+                                $cancelledQty = $item->cancelledQty();
+                                $hasCancellation = $cancelledQty > 0;
+                                $lineUnit = $item->trackedInPieces()
+                                    ? ' pcs'
+                                    : ' '.($item->item?->unit ?? 'units');
                             @endphp
                             <tr class="odd:bg-white even:bg-[#f2f7f8] transition-colors hover:bg-[#e4edf0]">
                                 <td class="px-3 py-2 text-center text-xs text-gray-400">{{ $loop->iteration }}</td>
@@ -327,6 +348,9 @@
                                     {{ $item->qty }}
                                     @if ($item->trackedInPieces())
                                         <span class="mt-0.5 block text-[10px] font-normal text-gray-400">{{ number_format($item->orderedPieces()) }} pcs</span>
+                                    @endif
+                                    @if ($hasCancellation)
+                                        <span class="mt-0.5 block text-[10px] font-medium text-red-600">{{ number_format($cancelledQty) }}{{ $lineUnit }} cancelled</span>
                                     @endif
                                 </td>
                                 <td class="whitespace-nowrap px-3 py-2.5 text-center">
@@ -348,10 +372,10 @@
                                     @php($receivedQty = $item->receivedQty())
                                     @php($tracked = $item->trackedInPieces())
                                     @if ($receivedQty > 0)
-                                        <p class="text-[11px] font-semibold {{ $isReceived ? 'text-green-700' : 'text-amber-700' }}">
+                                        <p class="text-[11px] font-semibold {{ $isReceived ? 'text-green-700' : ($hasCancellation ? 'text-red-700' : 'text-amber-700') }}">
                                             {{ number_format($receivedQty) }} / {{ number_format($item->orderedPieces()) }}{{ $tracked ? ' pcs' : '' }}
                                         </p>
-                                        @if (! $isReceived)
+                                        @if (! $isReceived && ! $hasCancellation)
                                             <p class="mt-0.5 text-[10px] text-gray-400">
                                                 @if ($tracked)
                                                     {{ $item->remainingQty() }} more box{{ $item->remainingQty() === 1 ? '' : 'es' }} of {{ $item->box_size }} {{ $item->remainingPieces() }} pcs left
@@ -362,7 +386,11 @@
                                         @endif
                                     @endif
 
-                                    @if (! $isReceived && $receivedQty > 0)
+                                    @if ($hasCancellation)
+                                        <span class="mt-0.5 inline-flex items-center rounded-full bg-red-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-red-700">
+                                            {{ number_format($cancelledQty) }}{{ $lineUnit }} cancelled
+                                        </span>
+                                    @elseif (! $isReceived && $receivedQty > 0)
                                         <span class="mt-0.5 inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">
                                             Partial
                                         </span>
@@ -478,11 +506,32 @@
                         </svg>
                     </span>
                     <div class="min-w-0">
-                        <h3 id="poCancelTitle" class="text-base font-bold text-gray-900">Cancel purchase order?</h3>
-                        <p class="mt-1 text-sm text-gray-500">
-                            <span class="font-medium text-gray-700">{{ $purchaseOrder->po_number }}</span>
-                            will be cancelled. The supplier should be informed as well.
-                        </p>
+                        <h3 id="poCancelTitle" class="text-base font-bold text-gray-900">{{ $cancelHeadline }}</h3>
+                        @if ($hasReceivedStock && $lackingLines->isNotEmpty())
+                            <p class="mt-1 text-sm text-gray-500">
+                                <span class="font-medium text-gray-700">{{ $purchaseOrder->po_number }}</span>
+                                will have only the quantity that has not arrived
+                                @if ($lackingLines->count() === 1)
+                                    ({{ $lackingSummaries->first() }})
+                                @endif
+                                cancelled. The received stock stays with its projects. The supplier should be informed as well.
+                            </p>
+                            @if ($lackingLines->count() > 1)
+                                <ul class="mt-2 space-y-1 text-xs text-gray-600">
+                                    @foreach ($lackingLines as $line)
+                                        <li class="flex items-start justify-between gap-3">
+                                            <span class="min-w-0 truncate">{{ $line->item?->name ?? 'Line #'.$line->id }}</span>
+                                            <span class="whitespace-nowrap font-medium text-red-600">{{ $lackingSummaries[$loop->index] }}</span>
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            @endif
+                        @else
+                            <p class="mt-1 text-sm text-gray-500">
+                                <span class="font-medium text-gray-700">{{ $purchaseOrder->po_number }}</span>
+                                will be cancelled. The supplier should be informed as well.
+                            </p>
+                        @endif
                         <label for="poCancelReason" class="mt-3 block text-xs font-medium text-gray-600">Reason (optional)</label>
                         <input type="text" id="poCancelReason" name="reason" maxlength="255"
                                class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 placeholder-gray-400 focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-100"

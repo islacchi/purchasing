@@ -674,6 +674,226 @@ class PurchaseOrderTest extends TestCase
         $this->assertTrue($line->isReceived());
     }
 
+    public function test_cancelling_a_partly_received_order_cancels_only_the_lacking_quantity(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $projectOne = $this->project($user, $entity, [
+            'title' => 'Cancellation Project One',
+            'reference_no' => 'RF-2026-0710',
+        ]);
+        $projectTwo = $this->project($user, $entity, [
+            'title' => 'Cancellation Project Two',
+            'reference_no' => 'RF-2026-0712',
+        ]);
+
+        $item = $this->item(['name' => 'CancelRemainderItem']);
+        $projectItemOne = $this->projectItem($projectOne, $item, ['quantity' => 60]);
+        $projectItemTwo = $this->projectItem($projectTwo, $item, ['quantity' => 40]);
+
+        $preplist = $this->compile($user, [
+            'name' => 'Cancellation batch',
+            'sources' => [$projectItemOne->id, $projectItemTwo->id],
+            'shelf_life' => [$projectItemOne->id => 0, $projectItemTwo->id => 0],
+        ]);
+
+        $supplier = Supplier::firstOrCreate(['name' => 'Cancelling Supplier']);
+        $preplistItem = PreplistItem::query()->firstOrFail();
+
+        $quotation = Quotation::create([
+            'preplist_id' => $preplist->id,
+            'supplier_id' => $supplier->id,
+            'created_by' => $user->id,
+            'rfq_number' => sprintf('RFQ-%d-%04d', (int) now()->year, ++self::$rfqSequence),
+            'generated_at' => now(),
+        ]);
+
+        $quotationItem = QuotationItem::create([
+            'quotation_id' => $quotation->id,
+            'preplist_item_id' => $preplistItem->id,
+            'min_remaining_months' => 0,
+            'unit_price' => 25.00,
+            'quoted_at' => now(),
+        ]);
+
+        $this->actingAs($user)
+            ->post(route('purchase-order.store'), [
+                'quotation_id' => $quotation->id,
+                'items' => [
+                    $quotationItem->id => [
+                        'quotation_item_id' => (string) $quotationItem->id,
+                        'included' => '1',
+                        'qty' => '100',
+                        'min_remaining_months' => '0',
+                    ],
+                ],
+            ])
+            ->assertOk();
+
+        $purchaseOrder = PurchaseOrder::query()->latest('id')->firstOrFail();
+        $line = $purchaseOrder->items()->firstOrFail();
+        $purchaseOrder->update(['status' => PurchaseOrder::STATUS_SENT, 'issued_on' => today()]);
+
+        // 100 ordered, 50 delivered. The receiver splits that delivery 25/25
+        // across the two projects, so the cancellation must leave those
+        // explicit delegations exactly where they were.
+        $this->actingAs($user)
+            ->post(route('purchase-order.receive', [
+                'purchaseOrder' => $purchaseOrder->id,
+                'purchaseOrderItem' => $line->id,
+            ]), [
+                'received_qty' => 50,
+                'delegations' => [
+                    $projectItemOne->id => 25,
+                    $projectItemTwo->id => 25,
+                ],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $projectItemOne->refresh();
+        $projectItemTwo->refresh();
+        $this->assertSame(25, (int) $projectItemOne->in_stock);
+        $this->assertSame(25, (int) $projectItemTwo->in_stock);
+
+        $line->refresh();
+        $this->assertSame(50, $line->receivedQty());
+        $this->assertSame(50, $line->remainingPieces());
+
+        // The confirmation names the lacking quantity instead of implying the
+        // already received stock will be cancelled too.
+        $this->actingAs($user)
+            ->get(route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id]))
+            ->assertOk()
+            ->assertSee('Cancel order for the lacking 50?');
+
+        $this->actingAs($user)
+            ->post(route('purchase-order.cancel', ['purchaseOrder' => $purchaseOrder->id]), [
+                'reason' => 'Supplier could only deliver half',
+            ])
+            ->assertSessionHasNoErrors();
+
+        $purchaseOrder->refresh();
+        $line->refresh();
+
+        $this->assertSame(PurchaseOrder::STATUS_CANCELLED, $purchaseOrder->status);
+        $this->assertSame(50, $line->cancelledQty());
+        $this->assertSame(100, $line->orderedPieces());
+        $this->assertSame(50, $line->receivedQty());
+        $this->assertSame(0, $line->remainingPieces());
+        $this->assertFalse($line->isReceived());
+        $this->assertSame('cancelled', $line->receiptState());
+        $this->assertSame(1, $line->receipts()->count());
+
+        // Both project shares stay exactly where the receiver put them.
+        $projectItemOne->refresh();
+        $projectItemTwo->refresh();
+        $this->assertSame(25, (int) $projectItemOne->in_stock);
+        $this->assertSame(25, (int) $projectItemTwo->in_stock);
+        $this->assertSame('partial', $projectItemOne->fulfillment_status);
+        $this->assertSame('partial', $projectItemTwo->fulfillment_status);
+
+        $this->assertDatabaseHas('purchase_order_receipt_allocations', [
+            'project_item_id' => $projectItemOne->id,
+            'qty' => 25,
+        ]);
+        $this->assertDatabaseHas('purchase_order_receipt_allocations', [
+            'project_item_id' => $projectItemTwo->id,
+            'qty' => 25,
+        ]);
+    }
+
+    public function test_cancelling_a_piece_tracked_line_cancels_the_exact_lacking_pieces(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity, [
+            'title' => 'Boxed Cancellation Project',
+            'reference_no' => 'RF-2026-0711',
+        ]);
+
+        $item = $this->item(['name' => 'BoxedCancelItem']);
+        $item->update(['box_size' => 50]);
+        $projectItem = $this->projectItem($project, $item, ['quantity' => 1]);
+
+        $preplist = $this->compile($user, [
+            'name' => 'Boxed cancellation batch',
+            'sources' => [$projectItem->id],
+            'shelf_life' => [$projectItem->id => 0],
+        ]);
+
+        $supplier = Supplier::firstOrCreate(['name' => 'Boxed Cancelling Supplier']);
+        $preplistItem = PreplistItem::query()->firstOrFail();
+
+        $quotation = Quotation::create([
+            'preplist_id' => $preplist->id,
+            'supplier_id' => $supplier->id,
+            'created_by' => $user->id,
+            'rfq_number' => sprintf('RFQ-%d-%04d', (int) now()->year, ++self::$rfqSequence),
+            'generated_at' => now(),
+        ]);
+
+        $quotationItem = QuotationItem::create([
+            'quotation_id' => $quotation->id,
+            'preplist_item_id' => $preplistItem->id,
+            'min_remaining_months' => 0,
+            'unit_price' => 25.00,
+            'supplier_box_size' => 30,
+            'quoted_at' => now(),
+        ]);
+
+        // Two of the supplier's 30-piece boxes cover the 50-piece need: the
+        // line is piece-tracked at 60 pieces.
+        $this->actingAs($user)
+            ->post(route('purchase-order.store'), [
+                'quotation_id' => $quotation->id,
+                'items' => [
+                    $quotationItem->id => [
+                        'quotation_item_id' => (string) $quotationItem->id,
+                        'included' => '1',
+                        'qty' => '2',
+                        'min_remaining_months' => '0',
+                    ],
+                ],
+            ])
+            ->assertOk();
+
+        $purchaseOrder = PurchaseOrder::query()->latest('id')->firstOrFail();
+        $line = $purchaseOrder->items()->firstOrFail();
+        $this->assertSame(60, $line->orderedPieces());
+        $purchaseOrder->update(['status' => PurchaseOrder::STATUS_SENT, 'issued_on' => today()]);
+
+        $this->actingAs($user)
+            ->post(route('purchase-order.receive', [
+                'purchaseOrder' => $purchaseOrder->id,
+                'purchaseOrderItem' => $line->id,
+            ]), ['received_qty' => 50])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(10, $line->fresh()->remainingPieces());
+
+        $this->actingAs($user)
+            ->get(route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id]))
+            ->assertOk()
+            ->assertSee('Cancel order for the lacking 10?');
+
+        $this->actingAs($user)
+            ->post(route('purchase-order.cancel', ['purchaseOrder' => $purchaseOrder->id]))
+            ->assertSessionHasNoErrors();
+
+        $line->refresh();
+
+        // Cancellation is counted in base pieces, not boxes: the 10 loose
+        // pieces close the line without touching the 50 already received.
+        $this->assertSame(10, $line->cancelledQty());
+        $this->assertSame(60, $line->orderedPieces());
+        $this->assertSame(50, $line->receivedQty());
+        $this->assertSame(0, $line->remainingPieces());
+
+        $projectItem->refresh();
+        $this->assertSame(50, (int) $projectItem->in_stock);
+        $this->assertSame('fulfilled', $projectItem->fulfillment_status);
+    }
+
     public function test_receiving_a_shared_line_asks_where_to_delegate_the_stock(): void
     {
         $user = $this->admin();

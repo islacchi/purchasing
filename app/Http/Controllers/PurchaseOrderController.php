@@ -445,6 +445,11 @@ class PurchaseOrderController extends Controller
 
     /**
      * Cancel a purchase order before it is completed.
+     *
+     * When part of the order has already been received, only the quantity
+     * that never arrived is cancelled: received stock stays with the projects
+     * it was delegated to, and each line's outstanding quantity drops to zero
+     * without rewriting the original order.
      */
     public function cancel(Request $request, PurchaseOrder $purchaseOrder)
     {
@@ -459,6 +464,20 @@ class PurchaseOrderController extends Controller
         ]);
 
         DB::transaction(function () use ($purchaseOrder, $validated) {
+            $purchaseOrder->load('items.receipts');
+
+            foreach ($purchaseOrder->items as $line) {
+                $lacking = $line->remainingPieces();
+
+                if ($lacking < 1) {
+                    continue;
+                }
+
+                $line->update([
+                    'cancelled_qty' => $line->cancelledQty() + $lacking,
+                ]);
+            }
+
             $purchaseOrder->update([
                 'status' => PurchaseOrder::STATUS_CANCELLED,
                 'cancelled_at' => now(),
@@ -468,9 +487,14 @@ class PurchaseOrderController extends Controller
             ActivityLogger::log('Edited', 'Purchase Order', $purchaseOrder->po_number, $purchaseOrder);
         });
 
+        $purchaseOrder->load('items.receipts');
+        $hasReceivedStock = $purchaseOrder->items->contains(fn (PurchaseOrderItem $item) => $item->receivedQty() > 0);
+
         return redirect()
             ->route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id])
-            ->with('status', 'Purchase order '.$purchaseOrder->po_number.' has been cancelled.');
+            ->with('status', $hasReceivedStock
+                ? 'Purchase order '.$purchaseOrder->po_number.' has been cancelled. The received stock stays with its projects; only the lacking quantity was cancelled.'
+                : 'Purchase order '.$purchaseOrder->po_number.' has been cancelled.');
     }
 
     /**
