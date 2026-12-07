@@ -318,7 +318,7 @@ class PurchaseOrderController extends Controller
             $this->throwIfUniqueViolation($exception);
         }
 
-        $purchaseOrder->load(['items.item', 'items.allocations']);
+        $purchaseOrder->load(['items.item', 'items.allocations', 'items.preplistItem.sources.projectItem']);
 
         $content = PurchaseOrderWorkbook::build($purchaseOrder, $purchaseOrder->items);
 
@@ -354,7 +354,7 @@ class PurchaseOrderController extends Controller
      */
     public function downloadWorkbook(PurchaseOrder $purchaseOrder)
     {
-        $purchaseOrder->load(['items.item', 'items.allocations']);
+        $purchaseOrder->load(['items.item', 'items.allocations', 'items.preplistItem.sources.projectItem']);
 
         $path = $this->workbookPath($purchaseOrder);
 

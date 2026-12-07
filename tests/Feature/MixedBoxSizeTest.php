@@ -312,12 +312,12 @@ class MixedBoxSizeTest extends TestCase
         $hundred = $this->projectItem(
             $this->project($user, $entity, ['title' => 'Project A', 'reference_no' => 'RF-A']),
             $item,
-            ['quantity' => 5, 'box_size' => 100, 'box_size_overridden' => true],
+            ['quantity' => 5, 'box_size' => 100, 'box_size_overridden' => true, 'awarded_unit_price' => 12.00],
         );
         $fifty = $this->projectItem(
             $this->project($user, $entity, ['title' => 'Project B', 'reference_no' => 'RF-B']),
             $item,
-            ['quantity' => 3, 'box_size' => 50, 'box_size_overridden' => true],
+            ['quantity' => 3, 'box_size' => 50, 'box_size_overridden' => true, 'awarded_unit_price' => 9.00],
         );
 
         $preplist = $this->compile($user, [$hundred, $fifty]);
@@ -356,13 +356,20 @@ class MixedBoxSizeTest extends TestCase
         $this->assertTrue($poLine->trackedInPieces());
         $this->assertSame(650, $poLine->orderedPieces());
 
+        // "Quoted Price" comes from the projects, not the supplier's live
+        // quotation. Two projects share this line (12.00 and 9.00), so the
+        // column is labelled "Average Quoted Price" and shows 10.50.
+        $this->assertSame(10.5, $poLine->projectQuotedPrice());
+
         $this->assertSame(650, (int) $poLine->allocations()->sum('qty'));
 
         $this->actingAs($user)
             ->get(route('purchase-order.show', ['purchaseOrder' => $po->id]))
             ->assertOk()
+            ->assertSee('Average Quoted Price')
             ->assertSee('Mixed box sizes (100 / 50)')
-            ->assertSee('650 pcs ordered in supplier boxes.');
+            ->assertSee('650 pcs ordered in supplier boxes.')
+            ->assertSee('10.50');
 
         $this->actingAs($user)
             ->get(route('purchase-order.pdf', ['purchaseOrder' => $po->id]))

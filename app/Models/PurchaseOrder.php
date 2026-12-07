@@ -108,6 +108,29 @@ class PurchaseOrder extends Model
     }
 
     /**
+     * The number of distinct projects represented by this order's lines and
+     * their prep-list source projects.
+     */
+    public function projectCount(): int
+    {
+        return $this->items
+            ->flatMap(fn (PurchaseOrderItem $item) => $item->preplistItem?->sources ?? [])
+            ->map(fn ($source) => $source->projectItem?->project_id)
+            ->filter()
+            ->unique()
+            ->count();
+    }
+
+    /**
+     * Whether this order draws on more than one project. When it does, the
+     * quoted-price column shows an average across those projects.
+     */
+    public function spansMultipleProjects(): bool
+    {
+        return $this->projectCount() > 1;
+    }
+
+    /**
      * The line totals summed from the purchase order's items.
      */
     public function lineTotal(): float

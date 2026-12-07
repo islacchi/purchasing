@@ -546,7 +546,7 @@ class PoCartController extends Controller
         // Hand the user the generated workbook: clicking "Create draft POs"
         // downloads the Excel file right after the draft POs are created.
         $first = $created[0];
-        $first->load(['items.item', 'items.allocations']);
+        $first->load(['items.item', 'items.allocations', 'items.preplistItem.sources.projectItem']);
 
         return response(PurchaseOrderWorkbook::build($first, $first->items), 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

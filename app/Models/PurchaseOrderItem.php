@@ -104,6 +104,26 @@ class PurchaseOrderItem extends Model
     }
 
     /**
+     * The quoted price recorded on the source project(s) for this line.
+     *
+     * This is the project's awarded/quoted price, not the supplier's live
+     * quotation price. When several projects share the line, the average of
+     * their quoted prices is returned (a single-project line returns that
+     * project's price unchanged).
+     */
+    public function projectQuotedPrice(): ?float
+    {
+        $prices = collect($this->preplistItem?->sources ?? [])
+            ->groupBy(fn ($source) => $source->projectItem?->project_id)
+            ->map(fn ($group) => $group->first()->projectItem?->awarded_unit_price)
+            ->filter(fn ($price) => $price !== null)
+            ->map(fn ($price) => (float) $price)
+            ->values();
+
+        return $prices->isEmpty() ? null : (float) $prices->avg();
+    }
+
+    /**
      * Whether this line is tracked in base pieces. Local purchases of boxed
      * items store the requirement box size on the line so any pack bought can
      * be reconciled exactly: 10 boxes of 40 = 400 pieces, not 10 boxes.

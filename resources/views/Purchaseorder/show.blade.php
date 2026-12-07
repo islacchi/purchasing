@@ -286,7 +286,7 @@
                             <th scope="col" class="whitespace-nowrap px-3 py-2.5 text-center">Qty</th>
                             <th scope="col" class="whitespace-nowrap px-3 py-2.5 text-center">Shelf life req.</th>
                             <th scope="col" class="whitespace-nowrap px-3 py-2.5 text-right">{{ $purchaseOrder->isLocalPurchase() ? 'Local price' : 'Unit price' }}</th>
-                            <th scope="col" class="whitespace-nowrap px-3 py-2.5 text-right">Quoted price per box</th>
+                            <th scope="col" class="whitespace-nowrap px-3 py-2.5 text-right">{{ $purchaseOrder->spansMultipleProjects() ? 'Average Quoted Price' : 'Quoted Price' }}</th>
                             <th scope="col" class="whitespace-nowrap px-3 py-2.5 text-right">Total unit price</th>
                             <th scope="col" class="whitespace-nowrap px-3 py-2.5 text-center">{{ $purchaseOrder->isLocalPurchase() ? 'Bought qty' : 'Received qty' }}</th>
                             <th scope="col" class="whitespace-nowrap px-3 py-2.5 text-center">{{ $purchaseOrder->isLocalPurchase() ? 'Bought' : 'Received' }}</th>
@@ -331,7 +331,7 @@
                                     @endif
                                 </td>
                                 <td class="break-words px-3 py-2 text-right text-gray-700">{{ $item->unit_price === null ? '—' : $peso($unitPrice) }}</td>
-                                <td class="break-words px-3 py-2 text-right text-gray-700">{{ $item->quotationItem?->unit_price === null ? '—' : $peso((float) $item->quotationItem->unit_price) }}</td>
+                                <td class="break-words px-3 py-2 text-right text-gray-700">{{ $item->projectQuotedPrice() === null ? '—' : $peso($item->projectQuotedPrice()) }}</td>
                                 <td class="break-words px-3 py-2 text-right font-semibold text-gray-900">{{ $item->unit_price === null ? '—' : $peso($item->extendedTotal()) }}</td>
                                                                 <td class="whitespace-nowrap px-3 py-2.5 text-center text-gray-700">
                                     @php($receivedQty = $item->receivedQty())

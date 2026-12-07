@@ -297,6 +297,12 @@ class PurchaseOrderTest extends TestCase
         $this->assertStringContainsString('AlphaItemAlpha', $sheetXml);
         $this->assertStringContainsString('₱ ', $sheetXml);
 
+        // Quotation-based POs must not expose the projects' quoted price to
+        // the supplier: the quoted-price column is omitted from the workbook.
+        $this->assertStringNotContainsString('Quoted Price', $sheetXml);
+        $this->assertStringNotContainsString('Average Quoted Price', $sheetXml);
+        $this->assertDoesNotMatchRegularExpression('/<c r="I\d+"/', $sheetXml);
+
         $this->assertMatchesRegularExpression('/^PO-'.now()->year.'-\d{4}$/', $purchaseOrder->po_number);
         $this->assertSame(PurchaseOrder::STATUS_DRAFT, $purchaseOrder->status);
         $this->assertSame($quotation->id, $purchaseOrder->quotation_id);

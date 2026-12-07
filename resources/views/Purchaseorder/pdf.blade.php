@@ -55,7 +55,7 @@
                 <th style="width:9%;" class="center">Qty</th>
                 <th style="width:9%;" class="center">Unit</th>
                 <th style="width:12%;" class="right">Unit price</th>
-                <th style="width:12%;" class="right">Quoted / box</th>
+                <th style="width:12%;" class="right">{{ $purchaseOrder->spansMultipleProjects() ? 'Average Quoted Price' : 'Quoted Price' }}</th>
                 <th style="width:13%;" class="right">Line total</th>
             </tr>
         </thead>
@@ -79,7 +79,7 @@
                     <td class="center">{{ $item->qty }}</td>
                     <td class="center">{{ $item->item?->unit ?? '' }}</td>
                     <td class="right">{{ $item->unit_price === null ? '—' : 'PHP '.number_format($unitPrice, 2) }}</td>
-                    <td class="right">{{ $item->quotationItem?->unit_price === null ? '—' : 'PHP '.number_format((float) $item->quotationItem->unit_price, 2) }}</td>
+                    <td class="right">{{ $item->projectQuotedPrice() === null ? '—' : 'PHP '.number_format($item->projectQuotedPrice(), 2) }}</td>
                     <td class="right">{{ $item->unit_price === null ? '—' : 'PHP '.number_format($item->extendedTotal(), 2) }}</td>
                 </tr>
             @endforeach

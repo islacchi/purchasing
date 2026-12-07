@@ -407,7 +407,7 @@ class PreplistController extends Controller
             ]
         );
 
-        $purchaseOrder->load(['items.item', 'items.allocations']);
+        $purchaseOrder->load(['items.item', 'items.allocations', 'items.preplistItem.sources.projectItem']);
 
         // Generate the Excel workbook now and return it as an attachment —
         // clicking "Create draft purchase order" hands the user the file
