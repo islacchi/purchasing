@@ -40,6 +40,7 @@ Route::middleware(['auth', 'session.active'])->group(function () {
         // /projects/create must stay before /projects/{project} so "create" is
         // matched as a literal path instead of being captured as a project id.
         Route::get('/projects/create', [ProjectController::class, 'create'])->name('projects.create');
+        Route::get('/projects/item-suggestions', [ProjectController::class, 'itemSuggestions'])->name('projects.item-suggestions');
         Route::post('/projects', [ProjectController::class, 'store'])->name('projects.store');
 
         Route::get('/projects/{project}', [ProjectController::class, 'show'])

@@ -128,6 +128,60 @@ class ProjectController extends Controller
     }
 
     /**
+     * JSON suggestions for the project form's item description fields.
+     *
+     * Only catalog items already used on a project line are returned, so the
+     * list reflects items staff have actually entered before. Prefix matches
+     * come first, then the most frequently and most recently used items.
+     */
+    public function itemSuggestions(Request $request)
+    {
+        // LIKE wildcards are treated as literal text: users type item names,
+        // not search patterns. A percent sign in "3%" simply drops out.
+        $term = trim(str_replace(['\\', '%', '_'], '', trim((string) $request->query('q', ''))));
+
+        if ($term === '') {
+            return response()->json(['items' => []]);
+        }
+
+        // Every word must appear somewhere in the name, in any order:
+        // "500mg para" still finds "Paracetamol 500mg tablet".
+        $words = array_values(array_filter(
+            preg_split('/\s+/', $term) ?: [],
+            fn (string $word) => $word !== '',
+        ));
+
+        $items = Item::query()
+            ->select(['id', 'category_id', 'name', 'unit', 'box_size'])
+            ->with('category:id,name')
+            ->withCount('projectItems')
+            ->withMax('projectItems as latest_project_item_id', 'id')
+            ->whereHas('projectItems')
+            ->where(function ($query) use ($words) {
+                foreach ($words as $word) {
+                    $query->where('name', 'like', '%'.$word.'%');
+                }
+            })
+            ->orderByRaw('CASE WHEN name LIKE ? THEN 0 ELSE 1 END', [$words[0].'%'])
+            ->orderByDesc('project_items_count')
+            ->orderByDesc('latest_project_item_id')
+            ->orderBy('name')
+            ->limit(8)
+            ->get()
+            ->map(fn (Item $item) => [
+                'id' => $item->id,
+                'name' => $item->name,
+                'category' => $item->category?->name,
+                'unit' => $item->unit,
+                'box_size' => $item->box_size,
+                'usage_count' => (int) $item->project_items_count,
+            ])
+            ->values();
+
+        return response()->json(['items' => $items]);
+    }
+
+    /**
      * Store a new project and its item rows.
      */
     public function store(Request $request)
