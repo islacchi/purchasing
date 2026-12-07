@@ -1105,12 +1105,31 @@ class LocalPurchaseTest extends TestCase
 
         $po = PurchaseOrder::query()->latest('id')->firstOrFail();
 
+        // Drop any workbook cached by an earlier test run so the download
+        // rebuilds from the current code.
+        \Illuminate\Support\Facades\Storage::disk('local')
+            ->delete('po-workbooks/'.$po->po_number.'.xlsx');
+
         $response = $this->actingAs($user)
             ->get(route('purchase-order.workbook', ['purchaseOrder' => $po->id]));
 
         $response->assertOk();
         $this->assertStringContainsString('spreadsheetml.sheet', (string) $response->headers->get('Content-Type'));
         $this->assertStringContainsString($po->po_number, (string) $response->headers->get('Content-Disposition'));
+
+        // Local purchases keep the internal quoted-price column.
+        $path = 'po-workbooks/'.$po->po_number.'.xlsx';
+        $this->assertTrue(\Illuminate\Support\Facades\Storage::disk('local')->exists($path));
+
+        $zip = new \ZipArchive;
+        $zip->open(\Illuminate\Support\Facades\Storage::disk('local')->path($path));
+        $sheetXml = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+
+        $this->assertIsString($sheetXml);
+        $this->assertStringContainsString('Quoted Price', $sheetXml);
+        $this->assertMatchesRegularExpression('/<c r="I\d+"/', $sheetXml);
+        $this->assertStringContainsString('305.00', $sheetXml);
     }
 
     public function test_viewer_cannot_create_a_local_purchase_order(): void

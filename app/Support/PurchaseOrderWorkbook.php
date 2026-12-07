@@ -77,10 +77,15 @@ class PurchaseOrderWorkbook
      */
     private static function sheetXml(PurchaseOrder $purchaseOrder, Collection $items): string
     {
-        $purchaseOrder->loadMissing(['quotation.preplist', 'supplier', 'items.preplistItem']);
+        $purchaseOrder->loadMissing(['quotation.preplist', 'supplier', 'items.preplistItem.sources.projectItem']);
 
         $quotation = $purchaseOrder->quotation;
         $supplier = $purchaseOrder->supplier;
+
+        // The supplier-facing copy of a quotation-based PO must not reveal
+        // our internal project quoted price. Only local purchases carry that
+        // column; everyone else gets the 8-column layout (A:H).
+        $showQuotedPrice = $purchaseOrder->isLocalPurchase();
 
         $rows = [];
         $rowNumber = 1;
@@ -222,7 +227,7 @@ class PurchaseOrderWorkbook
         $rows[] = self::blankRow($rowNumber++, 3.95);
 
         $headerRow = $rowNumber++;
-        $rows[] = self::row($headerRow, [
+        $headerCells = [
             self::cell('A'.$headerRow, 2, 'No.'),
             self::cell('B'.$headerRow, 2, 'Item Description'),
             self::cell('C'.$headerRow, 2, 'Unit'),
@@ -231,8 +236,13 @@ class PurchaseOrderWorkbook
             self::cell('F'.$headerRow, 2, 'Unit Price (PHP)'),
             self::cell('G'.$headerRow, 2, 'Amount (PHP)'),
             self::cell('H'.$headerRow, 2, 'Remarks'),
-            self::cell('I'.$headerRow, 2, 'Quoted price (based on the project)'),
-        ], 30, '1:9');
+        ];
+
+        if ($showQuotedPrice) {
+            $headerCells[] = self::cell('I'.$headerRow, 2, $purchaseOrder->spansMultipleProjects() ? 'Average Quoted Price' : 'Quoted Price');
+        }
+
+        $rows[] = self::row($headerRow, $headerCells, 30, $showQuotedPrice ? '1:9' : '1:8');
 
         $peso = fn (float $amount) => '₱ '.number_format($amount, 2);
         $priceCell = fn ($unitPrice) => $unitPrice === null ? 'TBD' : $peso((float) $unitPrice);
@@ -253,13 +263,10 @@ class PurchaseOrderWorkbook
 
             $amountCellValue = $isLocal ? null : ($extended === null ? 'TBD' : $peso($extended));
 
-            $quotedPrice = collect($purchaseOrderItem->preplistItem?->sources ?? [])
-                ->map(fn ($source) => $source->projectItem?->awarded_unit_price)
-                ->filter()
-                ->max();
-            $quotedPriceValue = $quotedPrice === null ? null : $peso((float) $quotedPrice);
+            $quotedPrice = $showQuotedPrice ? $purchaseOrderItem->projectQuotedPrice() : null;
+            $quotedPriceValue = $quotedPrice === null ? null : $peso($quotedPrice);
 
-            $rows[] = self::row($itemRow, [
+            $itemCells = [
                 self::cell('A'.$itemRow, 4, (string) ($index + 1)),
                 self::cell('B'.$itemRow, 3, $itemName),
                 self::cell('C'.$itemRow, 4, $unit !== '' ? $unit : null),
@@ -268,8 +275,13 @@ class PurchaseOrderWorkbook
                 self::cell('F'.$itemRow, 4, $isLocal ? null : $priceCell($purchaseOrderItem->unit_price)),
                 self::cell('G'.$itemRow, 4, $amountCellValue),
                 self::cell('H'.$itemRow, 4, null),
-                self::cell('I'.$itemRow, 4, $quotedPriceValue),
-            ], 18, '1:9');
+            ];
+
+            if ($showQuotedPrice) {
+                $itemCells[] = self::cell('I'.$itemRow, 4, $quotedPriceValue);
+            }
+
+            $rows[] = self::row($itemRow, $itemCells, 18, $showQuotedPrice ? '1:9' : '1:8');
         }
 
         $totalRow = $headerRow + $items->count() + 1;
@@ -432,10 +444,15 @@ class PurchaseOrderWorkbook
         }
         $mergeCells .= '</mergeCells>';
 
+        $lastColumn = $showQuotedPrice ? 'I' : 'H';
+        $quotedColumnXml = $showQuotedPrice
+            ? '<col min="9" max="9" width="20" customWidth="1"/>'
+            : '';
+
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="x14ac" xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac">'
             .'<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
-            .'<dimension ref="A1:I'.$finalRow.'"/>'
+            .'<dimension ref="A1:'.$lastColumn.$finalRow.'"/>'
             .'<sheetViews><sheetView tabSelected="1" view="pageLayout" zoomScaleNormal="100" workbookViewId="0"><selection activeCell="A6" sqref="A6:H6"/></sheetView></sheetViews>'
             .'<sheetFormatPr defaultRowHeight="15" x14ac:dyDescent="0.25"/>'
             .'<cols>'
@@ -446,7 +463,7 @@ class PurchaseOrderWorkbook
             .'<col min="6" max="6" width="22" customWidth="1"/>'
             .'<col min="7" max="7" width="19.28515625" customWidth="1"/>'
             .'<col min="8" max="8" width="15.85546875" customWidth="1"/>'
-            .'<col min="9" max="9" width="20" customWidth="1"/>'
+            .$quotedColumnXml
             .'</cols>'
             .'<sheetData>'.implode('', $rows).'</sheetData>'
             .$mergeCells

@@ -10,6 +10,7 @@ use App\Models\PreplistItemSource;
 use App\Models\ProcuringEntity;
 use App\Models\Project;
 use App\Models\ProjectItem;
+use App\Models\PurchaseOrderItemAllocation;
 use App\Support\ActivityLogger;
 use App\Support\BoxQuantity;
 use App\Support\Pagination;
@@ -84,7 +85,7 @@ class ProjectController extends Controller
                                 ->whereColumn('project_items.project_id', 'projects.id')
                                 ->where('fulfillment_status', '!=', 'fulfilled')
                                 ->where(function ($inner) {
-                                    $inner->whereRaw('in_stock < quantity * COALESCE((SELECT box_size FROM items WHERE items.id = project_items.item_id), 1)')
+                                    $inner->whereRaw('in_stock < quantity * COALESCE(CASE WHEN project_items.box_size_overridden = 1 THEN project_items.box_size ELSE COALESCE(project_items.box_size, (SELECT box_size FROM items WHERE items.id = project_items.item_id)) END, 1)')
                                         ->orWhere('quantity', '<=', 0)
                                         ->orWhereNull('in_stock');
                                 })
@@ -97,7 +98,7 @@ class ProjectController extends Controller
                                 ->whereColumn('project_items.project_id', 'projects.id')
                                 ->where('fulfillment_status', '!=', 'fulfilled')
                                 ->where(function ($inner) {
-                                    $inner->whereRaw('in_stock < quantity * COALESCE((SELECT box_size FROM items WHERE items.id = project_items.item_id), 1)')
+                                    $inner->whereRaw('in_stock < quantity * COALESCE(CASE WHEN project_items.box_size_overridden = 1 THEN project_items.box_size ELSE COALESCE(project_items.box_size, (SELECT box_size FROM items WHERE items.id = project_items.item_id)) END, 1)')
                                         ->orWhere('quantity', '<=', 0)
                                         ->orWhereNull('in_stock');
                                 })
@@ -286,11 +287,11 @@ class ProjectController extends Controller
                         'description' => $projectItem->item?->name ?? '',
                         'category' => $projectItem->item?->category?->name ?? '',
                         'unit' => $projectItem->item?->unit ?? '',
-                        'box_size' => $projectItem->item?->box_size ?? '',
+                        'box_size' => $projectItem->boxSize() ?? '',
                         'quantity' => $projectItem->quantity,
                         // Stored stock is base pieces; display it in the
                         // requirement unit (boxes) that the form understands.
-                        'in_stock' => BoxQuantity::toBoxes((int) $projectItem->in_stock, $projectItem->item?->box_size),
+                        'in_stock' => BoxQuantity::toBoxes((int) $projectItem->in_stock, $projectItem->boxSize()),
                         'unit_cost' => $projectItem->unit_cost,
                         'quoted_price' => $projectItem->awarded_unit_price,
                     ])
@@ -402,10 +403,10 @@ class ProjectController extends Controller
             ->whereIn('project_item_id', $projectItemIds)
             ->with('preplistItem.preplist')
             ->get()
-            // Sources whose prep list no longer exists (soft-deleted or
-            // gone) must not keep a project line locked — an orphaned source
-            // is not a live procurement promise any more.
-            ->filter(fn (PreplistItemSource $source) => $source->preplistItem?->preplist !== null && ! $source->preplistItem?->preplist?->trashed())
+            // Sources whose prep list no longer exists must not keep a
+            // project line locked — an orphaned source is not a live
+            // procurement promise any more.
+            ->filter(fn (PreplistItemSource $source) => $source->preplistItem?->preplist !== null)
             ->groupBy('project_item_id')
             ->map(function ($group) {
                 return $group
@@ -420,6 +421,16 @@ class ProjectController extends Controller
     }
 
     /**
+     * Normalise the box-size field submitted with a project row.
+     */
+    private function rowBoxSize(array $row): ?int
+    {
+        $boxSize = $row['box_size'] ?? null;
+
+        return is_numeric($boxSize) && (int) $boxSize >= 1 ? (int) $boxSize : null;
+    }
+
+    /**
      * Resolve the catalog item for a submitted row.
      * When $createMissing is true, missing categories/items are created.
      */
@@ -428,23 +439,18 @@ class ProjectController extends Controller
         $categoryName = trim((string) ($row['category'] ?? ''));
         $name = trim((string) ($row['description'] ?? ''));
         $unit = trim((string) ($row['unit'] ?? ''));
-        $boxSize = $row['box_size'] ?? null;
-        $boxSize = is_numeric($boxSize) && (int) $boxSize >= 1 ? (int) $boxSize : null;
+        $boxSize = $this->rowBoxSize($row);
 
         if ($createMissing) {
             $category = ItemCategory::query()->firstOrCreate(['name' => $categoryName]);
 
-            $item = Item::query()->firstOrCreate(
+            // The catalog pack is only a default for new items. Existing
+            // catalog items are never overwritten from a project save — the
+            // project line keeps its own snapshot instead.
+            return Item::query()->firstOrCreate(
                 ['category_id' => $category->id, 'name' => $name, 'unit' => $unit],
-                ['default_min_shelf_life_months' => 0, 'box_size' => null],
+                ['default_min_shelf_life_months' => 0, 'box_size' => $boxSize],
             );
-
-            // Keep the master record's box size in step with the submitted row.
-            if ((int) ($item->box_size ?? 0) !== (int) ($boxSize ?? 0)) {
-                $item->update(['box_size' => $boxSize]);
-            }
-
-            return $item;
         }
 
         $categoryId = ItemCategory::query()->where('name', $categoryName)->value('id');
@@ -469,11 +475,8 @@ class ProjectController extends Controller
      * stock is counted in base pieces; the row's in_stock input is in the
      * requirement unit, so convert before comparing.
      */
-    private function fulfillmentStatusFor(array $row, ?Item $item = null): string
+    private function fulfillmentStatusFor(array $row, ?int $boxSize = null): string
     {
-        $boxSize = $item?->box_size;
-        $boxSize = $boxSize !== null && (int) $boxSize > 0 ? (int) $boxSize : null;
-
         $required = BoxQuantity::toPieces((int) ($row['quantity'] ?? 0), $boxSize);
         $inStock = BoxQuantity::toPieces((int) ($row['in_stock'] ?? 0), $boxSize);
 
@@ -491,7 +494,7 @@ class ProjectController extends Controller
             (int) $item->quantity,
             (float) $item->unit_cost,
             (int) $item->in_stock,
-            (int) ($item->item?->box_size ?? 0),
+            (int) ($item->boxSize() ?? 0),
         ]))->sort()->implode("\n");
 
         $fields = implode('|', [
@@ -686,22 +689,26 @@ class ProjectController extends Controller
 
         foreach (array_values($items) as $index => $row) {
             $resolved = $this->resolveRowItem($row, createMissing: true);
+            $boxSize = $this->rowBoxSize($row);
 
             if ($resolved !== null && ! empty($pool[$resolved->id])) {
                 $match = array_shift($pool[$resolved->id]);
 
                 if (isset($sourced[$match->id])) {
                     $match->update(['item_no' => $index + 1]);
+
                     continue; // Locked line — keep the stored values untouched.
                 }
 
                 $match->update([
                     'item_no' => $index + 1,
+                    'box_size' => $boxSize,
+                    'box_size_overridden' => true,
                     'quantity' => (int) $row['quantity'],
-                    'in_stock' => $this->inStockFromInput($row, $resolved),
+                    'in_stock' => $this->inStockFromInput($row, $boxSize),
                     'unit_cost' => $row['unit_cost'],
                     'awarded_unit_price' => $row['quoted_price'] ?? null,
-                    'fulfillment_status' => $this->fulfillmentStatusFor($row, $resolved),
+                    'fulfillment_status' => $this->fulfillmentStatusFor($row, $boxSize),
                 ]);
 
                 continue;
@@ -715,11 +722,13 @@ class ProjectController extends Controller
                 'project_id' => $project->id,
                 'item_id' => $resolved->id,
                 'item_no' => $index + 1,
+                'box_size' => $boxSize,
+                'box_size_overridden' => true,
                 'quantity' => (int) $row['quantity'],
-                'in_stock' => $this->inStockFromInput($row, $resolved),
+                'in_stock' => $this->inStockFromInput($row, $boxSize),
                 'unit_cost' => $row['unit_cost'],
                 'awarded_unit_price' => $row['quoted_price'] ?? null,
-                'fulfillment_status' => $this->fulfillmentStatusFor($row, $resolved),
+                'fulfillment_status' => $this->fulfillmentStatusFor($row, $boxSize),
             ]);
         }
 
@@ -734,7 +743,7 @@ class ProjectController extends Controller
                     continue;
                 }
 
-                if (\App\Models\PurchaseOrderItemAllocation::query()
+                if (PurchaseOrderItemAllocation::query()
                     ->where('project_item_id', $projectItem->id)
                     ->exists()) {
                     $blocked[] = $projectItem->item?->name ?? 'Item';
@@ -768,8 +777,8 @@ class ProjectController extends Controller
      * 50 for a 100-box requirement stores 5,000 pieces, so the quantity to
      * procure is reduced by the stock actually on hand.
      */
-    private function inStockFromInput(array $row, ?Item $item): int
+    private function inStockFromInput(array $row, ?int $boxSize = null): int
     {
-        return BoxQuantity::toPieces((int) ($row['in_stock'] ?? 0), $item?->box_size);
+        return BoxQuantity::toPieces((int) ($row['in_stock'] ?? 0), $boxSize);
     }
 }

@@ -792,8 +792,12 @@ class CartTest extends TestCase
             ->assertSee('BoxlessSlab')
             // Unit price column: the quoted price per piece (100 / 100 = 1.00).
             ->assertSee('1.00')
-            // Quoted price per box column: the quotation's unit price (₱100.00).
-            ->assertSee('100.00')
+            // A single-project PO keeps the plain "Quoted Price" header and
+            // shows that project's quoted (awarded) price, not the supplier's
+            // quotation price (305.00).
+            ->assertSee('Quoted Price')
+            ->assertDontSee('Average Quoted Price')
+            ->assertSee('305.00')
             // Total unit price column: 2 boxes at ₱100.00 = ₱200.00.
             ->assertSee('200.00');
     }

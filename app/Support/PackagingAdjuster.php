@@ -12,6 +12,34 @@ namespace App\Support;
 class PackagingAdjuster
 {
     /**
+     * Packaging maths when the requirement is already expressed in base
+     * pieces. This is the form used by mixed-pack prep list lines, where no
+     * single "our box" exists to multiply from.
+     *
+     * @return array{supplierBox: int, requiredPieces: int, neededBoxes: int, totalPieces: int, over: int}|null
+     */
+    public static function forPieces(int $requiredPieces, ?int $supplierBoxSize): ?array
+    {
+        if ($requiredPieces <= 0 || $supplierBoxSize === null || $supplierBoxSize < 1) {
+            return null;
+        }
+
+        $neededBoxes = (int) ceil($requiredPieces / $supplierBoxSize);
+        $totalPieces = $neededBoxes * $supplierBoxSize;
+
+        return [
+            'supplierBox' => $supplierBoxSize,
+            'theirBox' => $supplierBoxSize,
+            'requiredPieces' => $requiredPieces,
+            'requested' => $requiredPieces,
+            'neededBoxes' => $neededBoxes,
+            'totalPieces' => $totalPieces,
+            'totalUnits' => $totalPieces,
+            'over' => $totalPieces - $requiredPieces,
+        ];
+    }
+
+    /**
      * @return array{ourBox: int, theirBox: int, requested: int, neededBoxes: int, totalUnits: int, over: int}|null
      *         null when there is nothing to adjust (our requirement is not
      *         packaged, or the supplier accepted the requirement).

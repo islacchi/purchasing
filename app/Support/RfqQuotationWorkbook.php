@@ -104,7 +104,7 @@ class RfqQuotationWorkbook
         $rows = [];
         $rowNumber = 1;
 
-        $hasBoxSize = $items->contains(fn (PreplistItem $item) => (int) ($item->item?->box_size ?? 0) > 0);
+        $hasBoxSize = $items->contains(fn (PreplistItem $item) => $item->boxSize() !== null || $item->hasMixedBoxSizes());
         $layout = self::layout($hasBoxSize);
         $lastColumn = $layout[count($layout) - 1][0];
 
@@ -289,9 +289,14 @@ class RfqQuotationWorkbook
         foreach ($items->values() as $index => $preplistItem) {
             $itemRow = $headerRow + $index + 1;
             $itemName = $preplistItem->item?->name ?? 'Item';
-            $unit = $preplistItem->item?->unit ?? '';
-            $itemBoxSize = $preplistItem->item?->box_size;
+            $unit = $preplistItem->displayUnit();
+            $itemBoxSize = $preplistItem->boxSize();
             $packageRequirement = $itemBoxSize ? 'Box of '.$itemBoxSize.'s' : '';
+
+            if ($preplistItem->hasMixedBoxSizes()) {
+                $packageRequirement = 'Mixed packs ('.implode(' / ', $preplistItem->boxSizes()).') — total '
+                    .number_format($preplistItem->remainingPieces()).' pcs';
+            }
             $shelfLife = (int) $preplistItem->min_shelf_life_months;
             $requirement = $shelfLife > 0 ? '≥ '.$shelfLife.' months' : 'Non-perishable';
 

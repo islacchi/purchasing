@@ -15,6 +15,7 @@ use App\Support\Pagination;
 use App\Support\QuotationWorkbookParser;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -216,23 +217,21 @@ class QuotationController extends Controller
                             return [$preplistItem->id => null];
                         }
 
-                        $itemBox = $preplistItem->item?->box_size !== null ? (int) $preplistItem->item->box_size : null;
+                        $itemBox = $preplistItem->boxSize();
                         $supplierBox = $lineItem->supplier_box_size !== null ? (int) $lineItem->supplier_box_size : null;
-                        $unitBox = $itemBox ?? $supplierBox;
-                        $requested = (int) $preplistItem->remainingQuantity();
+                        $requestedPieces = $preplistItem->remainingPieces();
 
-                        // Unit is "box" — compare like-for-like per crate:
-                        // divide the quote by the supplier's box size to get
-                        // the per-crate cost, and rank by that.
+                        // Compare like-for-like per piece: divide the quote by
+                        // the supplier's pack, and rank by that. The requirement
+                        // is already in pieces, so mixed source packs are safe.
                         $supplierPack = $supplierBox ?? $itemBox;
                         $effectiveUnitPrice = $lineItem->unit_price !== null && $supplierPack && $supplierPack > 0
                             ? (float) $lineItem->unit_price / $supplierPack
                             : ($lineItem->unit_price !== null ? (float) $lineItem->unit_price : null);
 
-                        $requiredUnits = $itemBox ? $requested * $itemBox : $requested;
                         $theirBoxes = $supplierPack && $supplierPack > 0
-                            ? (int) ceil($requiredUnits / $supplierPack)
-                            : $requested;
+                            ? (int) ceil($requestedPieces / $supplierPack)
+                            : $requestedPieces;
 
                         return [
                             $preplistItem->id => [
@@ -242,11 +241,13 @@ class QuotationController extends Controller
                                 'effective_unit_price' => $effectiveUnitPrice,
                                 'effective_total' => $lineItem->unit_price !== null ? $theirBoxes * (float) $lineItem->unit_price : null,
                                 'needed_their_boxes' => $theirBoxes,
+                                'requested_pieces' => $requestedPieces,
                                 'brand' => $lineItem->brand,
                                 'expiry' => $lineItem->expiry?->toDateString(),
                                 'expiry_label' => $lineItem->expiry?->format('M j, Y'),
                                 'supplier_box_size' => $supplierBox,
                                 'item_box_size' => $itemBox,
+                                'mixed_box_sizes' => $preplistItem->hasMixedBoxSizes(),
                                 'min_remaining_months' => (int) $lineItem->min_remaining_months,
                                 'on_po' => PurchaseOrderItem::query()->where('quotation_item_id', $lineItem->id)->exists(),
                             ],
@@ -304,8 +305,10 @@ class QuotationController extends Controller
             return [
                 'preplist_item' => $preplistItem,
                 'name' => $preplistItem->item?->name ?? 'Item',
-                'unit' => $preplistItem->item?->unit ?? '',
-                'requested' => $preplistItem->remainingQuantity(),
+                'unit' => $preplistItem->displayUnit(),
+                'requested' => $preplistItem->displayQuantity(),
+                'requested_pieces' => $preplistItem->remainingPieces(),
+                'mixed_box_sizes' => $preplistItem->hasMixedBoxSizes(),
                 'min_remaining_months' => (int) $preplistItem->min_shelf_life_months,
                 'winner' => $winner,
                 'expiry_note' => $expiryNote,
@@ -384,10 +387,10 @@ class QuotationController extends Controller
             ? $preplist->items
                 ->filter(fn (PreplistItem $preplistItem) => in_array((int) $preplistItem->id, $trackedItemIds, true))
                 ->map(function (PreplistItem $preplistItem) {
-                    $unit = $preplistItem->item?->unit ?? '';
+                    $unit = $preplistItem->displayUnit();
                     $requiredShelfLife = (int) $preplistItem->min_shelf_life_months;
-                    $requested = $preplistItem->remainingQuantity();
-                    $allocations = $preplistItem->sources->map(function ($source) use ($unit, $requiredShelfLife) {
+                    $requested = $preplistItem->displayQuantity();
+                    $allocations = $preplistItem->sources->map(function ($source) use ($preplistItem, $requiredShelfLife) {
                         $project = $source->projectItem?->project;
 
                         // Fall back to the award date plus the project's delivery
@@ -400,8 +403,11 @@ class QuotationController extends Controller
                         return [
                             'project' => $project?->title ?? 'Project removed',
                             'reference' => $project?->reference_no ?? '—',
-                            'qty' => $source->projectItem?->remainingQuantity() ?? 0,
-                            'unit' => $unit,
+                            'qty' => $preplistItem->sourceDisplayQuantity($source),
+                            'pieces' => $preplistItem->sourcePieces($source),
+                            'unit' => $preplistItem->sourceDisplayUnit($source),
+                            'box_size' => $preplistItem->sourceBoxSize($source),
+                            'inherited_box_size' => $preplistItem->sourceInheritsBoxSize($source),
                             'delivery_due_date' => $deliveryDueDate?->toDateString(),
                             'required_expiry_date' => $deliveryDueDate
                                 ? $deliveryDueDate->copy()->addMonths($requiredShelfLife)->toDateString()
@@ -413,8 +419,11 @@ class QuotationController extends Controller
                         'key' => (string) $preplistItem->id,
                         'name' => $preplistItem->item?->name ?? 'Item',
                         'requested' => (int) $requested,
+                        'requested_pieces' => $preplistItem->remainingPieces(),
                         'unit' => $unit,
-                        'box_size' => $preplistItem->item?->box_size !== null ? (int) $preplistItem->item->box_size : null,
+                        'box_size' => $preplistItem->boxSize(),
+                        'box_sizes' => $preplistItem->boxSizes(),
+                        'mixed_box_sizes' => $preplistItem->hasMixedBoxSizes(),
                         'min_remaining_months' => $requiredShelfLife,
                         'allocations' => $allocations,
                     ];
@@ -465,6 +474,44 @@ class QuotationController extends Controller
         return 'A purchase order was already created from this quotation ('
             .$poNumbers->join(', ')
             .'). Its quoted prices and expiry data are already in use, so the quotation file cannot be removed until the purchase order is deleted first.';
+    }
+
+    /**
+     * Pick the prep list line a submitted quotation row belongs to when the
+     * item name alone is ambiguous — same name, different unit is two
+     * different lines.
+     *
+     * First narrows to items covered by this quotation's RFQ scope; if
+     * exactly one candidate is in scope, that wins regardless of unit. Then
+     * falls back to matching the row's unit against the candidate's display
+     * unit. Throws when still ambiguous.
+     *
+     * @param  array<string, mixed>  $row
+     * @param  Collection<int, PreplistItem>  $candidates
+     */
+    private function resolveQuotedPreplistItem(array $row, $candidates, Quotation $quotation): PreplistItem
+    {
+        // The quotation's RFQ scope already tells us which prep list items
+        // this supplier was asked to quote. If exactly one candidate with
+        // this name is in scope, use it — no need to parse the unit column.
+        $requestedIds = $quotation->trackedPreplistItemIds();
+        $inScope = $candidates->filter(fn (PreplistItem $p) => in_array($p->id, $requestedIds, true));
+
+        if ($inScope->count() === 1) {
+            return $inScope->first();
+        }
+
+        // Fall back to matching the row's unit against the candidate's unit.
+        $unit = strtolower(trim((string) ($row['unit'] ?? '')));
+        $matches = $candidates->filter(fn (PreplistItem $preplistItem) => strtolower(trim($preplistItem->displayUnit())) === $unit);
+
+        if ($matches->count() === 1) {
+            return $matches->first();
+        }
+
+        throw ValidationException::withMessages([
+            'document' => 'The uploaded file is ambiguous for the item "'.$row['description'].'". Only one line per unit can be quoted.',
+        ]);
     }
 
     public function storeDocument(Request $request, Quotation $quotation)
@@ -518,10 +565,22 @@ class QuotationController extends Controller
         $file = $request->file('document');
 
         try {
-            $rows = QuotationWorkbookParser::parse($file->getRealPath());
+            $parsed = QuotationWorkbookParser::parse($file->getRealPath());
         } catch (RuntimeException $exception) {
             throw ValidationException::withMessages([
                 'document' => $exception->getMessage(),
+            ]);
+        }
+
+        // A quotation file is only ever accepted for the supplier it was
+        // issued to. The same item (even the same unit) quoted by another
+        // supplier is a different quotation and must not be swapped in.
+        $fileSupplier = trim((string) ($parsed['supplier'] ?? ''));
+        $quotationSupplier = trim((string) ($quotation->supplier?->name ?? ''));
+
+        if ($fileSupplier !== '' && $quotationSupplier !== '' && strcasecmp($fileSupplier, $quotationSupplier) !== 0) {
+            throw ValidationException::withMessages([
+                'document' => 'This quotation was issued to '.$quotationSupplier.', but the uploaded file quotes for '.$fileSupplier.'. Upload the quotation file from the correct supplier.',
             ]);
         }
 
@@ -533,20 +592,31 @@ class QuotationController extends Controller
             ]);
         }
 
-        $itemsByName = $quotation->preplist->items
-            ->keyBy(fn (PreplistItem $preplistItem) => mb_strtolower(trim($preplistItem->item?->name ?? 'Item')));
+        $itemsByName = [];
+
+        foreach ($quotation->preplist->items as $preplistItem) {
+            $itemsByName[mb_strtolower(trim($preplistItem->item?->name ?? 'Item'))][] = $preplistItem;
+        }
 
         $updates = [];
 
-        foreach ($rows as $row) {
+        foreach ($parsed['items'] as $row) {
             $key = mb_strtolower(trim($row['description']));
-            $preplistItem = $itemsByName->get($key);
+            $candidates = collect($itemsByName[$key] ?? []);
 
-            if ($preplistItem === null) {
+            if ($candidates->isEmpty()) {
                 throw ValidationException::withMessages([
                     'document' => 'The uploaded file does not match this prep list: "'.$row['description'].'".',
                 ]);
             }
+
+            // Same item name on different units is two different lines, so a
+            // submitted row only maps onto a single candidate when its unit
+            // picks the right one — or when the quotation’s RFQ scope only
+            // covers one of them.
+            $preplistItem = $candidates->count() === 1
+                ? $candidates->first()
+                : $this->resolveQuotedPreplistItem($row, $candidates, $quotation);
 
             if ($row['unit_price'] !== null && $row['unit_price'] <= 0) {
                 throw ValidationException::withMessages([
@@ -717,52 +787,8 @@ class QuotationController extends Controller
      * A quotation may be deleted when it carries no supplier data AND no PO
      * references it — OR its prep list is gone (orphaned): an orphan can never
      * produce a PO, so deleting it is the only legitimate escape and is allowed
-     * even when it already has quoted prices.
-     */
-    /**
-     * Restore the soft-deleted prep list this quotation belongs to.
-     * Oracle-style restore: everything linked to the prep list comes back
-     * intact (its items, allocations, and this quotation), because it is
-     * the same row that is un-trashed.
-     */
-    public function restorePrepList(Quotation $quotation)
-    {
-        $canManage = auth()->user()?->canModule('quotation', 'manage') ?? false;
-
-        if (! $canManage) {
-            return redirect()
-                ->route('quotation.show', ['quotation' => $quotation->id])
-                ->withErrors(['quotation' => 'Your role does not have access to that module.']);
-        }
-
-        $preplist = Preplist::withTrashed()->find($quotation->preplist_id);
-
-        if ($preplist === null) {
-            return redirect()
-                ->route('quotation.show', ['quotation' => $quotation->id])
-                ->withErrors(['quotation' => 'The prep list referenced by this quotation no longer exists and cannot be restored.']);
-        }
-
-        if ($preplist->trashed()) {
-            $preplist->restore();
-
-            ActivityLogger::log('Restored', 'Preplist', $preplist->name, $preplist);
-
-            return redirect()
-                ->route('quotation.show', ['quotation' => $quotation->id])
-                ->with('status', 'Prep list restored.');
-        }
-
-        return redirect()
-            ->route('quotation.show', ['quotation' => $quotation->id])
-            ->with('status', 'The prep list was already in place.');
-    }
-
-    /**
-     * Delete a quotation record.
-     *
-     * The preplist-missing case has an explicit delete-or-restore path so
-     * the steward of a quotation never gets stuck in an uneditable view.
+     * even when it already has quoted prices. Deletion is permanent; there is
+     * no trash to restore from.
      */
     public function destroy(Quotation $quotation)
     {

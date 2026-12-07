@@ -131,19 +131,28 @@ class PurchaseOrderController extends Controller
                 $quotationItem = $quotationItems->get($preplistItem->id);
                 $unit = $preplistItem->item?->unit ?? '';
 
-                $remaining = $preplistItem->remainingQuantity();
+                $remaining = $preplistItem->displayQuantity();
+                $remainingPieces = $preplistItem->remainingPieces();
+                $mixedBoxSizes = $preplistItem->hasMixedBoxSizes();
 
                 // A supplier packing differently changes the quantity unit: one
                 // of their boxes covers theirBox pieces, so the orderable
                 // quantity is the pack-adjusted ceiling of the requirement.
-                $itemBox = $preplistItem->item?->box_size !== null
-                    ? (int) $preplistItem->item->box_size
-                    : null;
+                $itemBox = $preplistItem->boxSize();
                 $supplierBox = $quotationItem?->supplier_box_size !== null
                     ? (int) $quotationItem->supplier_box_size
                     : null;
-                $suggestion = \App\Support\PackagingAdjuster::suggestion($itemBox, $supplierBox, $remaining);
-                $maxQty = $suggestion ? $suggestion['neededBoxes'] : $remaining;
+
+                if ($mixedBoxSizes) {
+                    $maxQty = $supplierBox
+                        ? (int) ceil($remainingPieces / $supplierBox)
+                        : $remainingPieces;
+                    $supplierPack = $supplierBox;
+                } else {
+                    $suggestion = \App\Support\PackagingAdjuster::suggestion($itemBox, $supplierBox, $remaining);
+                    $maxQty = $suggestion ? $suggestion['neededBoxes'] : $remaining;
+                    $supplierPack = $suggestion ? $suggestion['theirBox'] : null;
+                }
 
                 return [
                     'id' => $preplistItem->id,
@@ -151,10 +160,13 @@ class PurchaseOrderController extends Controller
                     'name' => $preplistItem->item?->name ?? 'Item',
                     'requested' => $remaining,
                     'remaining' => $remaining,
+                    'remaining_pieces' => $remainingPieces,
                     'max_qty' => $maxQty,
-                    'supplier_pack' => $suggestion ? $suggestion['theirBox'] : null,
+                    'supplier_pack' => $supplierPack,
                     'item_pack' => $itemBox > 0 ? $itemBox : null,
-                    'unit' => $unit,
+                    'mixed_box_sizes' => $mixedBoxSizes,
+                    'box_sizes' => $preplistItem->boxSizes(),
+                    'unit' => $preplistItem->displayUnit(),
                     'unit_price' => $quotationItem?->unit_price,
                     'min_remaining_months' => (int) $preplistItem->min_shelf_life_months,
                     'expiry' => $quotationItem?->expiry?->toDateString(),
@@ -235,10 +247,11 @@ class PurchaseOrderController extends Controller
             }
 
             $preplistItem = $preplistItems->get($quotationItem->preplist_item_id);
-            $requested = $preplistItem?->remainingQuantity() ?? 0;
+            $requestedPieces = $preplistItem?->remainingPieces() ?? 0;
+            $requested = $preplistItem?->displayQuantity() ?? 0;
 
             // Lines fully covered by on-hand stock are never ordered.
-            if ($requested <= 0) {
+            if ($requestedPieces <= 0) {
                 continue;
             }
 
@@ -247,14 +260,22 @@ class PurchaseOrderController extends Controller
             // orderable quantity is the pack-adjusted ceiling of the
             // requirement, and the PO line snapshots that pack so receipt
             // accounting reconciles in base pieces.
-            $itemBox = $preplistItem->item?->box_size !== null
-                ? (int) $preplistItem->item->box_size
-                : null;
+            $itemBox = $preplistItem->boxSize();
             $supplierBox = $quotationItem->supplier_box_size !== null
                 ? (int) $quotationItem->supplier_box_size
                 : null;
-            $suggestion = \App\Support\PackagingAdjuster::suggestion($itemBox, $supplierBox, (int) $requested);
-            $maxQty = $suggestion ? $suggestion['neededBoxes'] : (int) $requested;
+            $mixedBoxSizes = $preplistItem->hasMixedBoxSizes();
+
+            if ($mixedBoxSizes) {
+                $maxQty = $supplierBox
+                    ? (int) ceil($requestedPieces / $supplierBox)
+                    : $requestedPieces;
+                $lineBoxSize = $supplierBox;
+            } else {
+                $suggestion = \App\Support\PackagingAdjuster::suggestion($itemBox, $supplierBox, $requested);
+                $maxQty = $suggestion ? $suggestion['neededBoxes'] : $requested;
+                $lineBoxSize = $suggestion ? $suggestion['theirBox'] : null;
+            }
 
             $qty = (int) ($row['qty'] ?? 0);
 
@@ -276,7 +297,7 @@ class PurchaseOrderController extends Controller
                 'qty' => $qty,
                 'unit_price' => $quotationItem->unit_price,
                 'min_remaining_months' => (int) ($row['min_remaining_months'] ?? $quotationItem->min_remaining_months ?? 0),
-                'box_size' => $suggestion ? $suggestion['theirBox'] : null,
+                'box_size' => $lineBoxSize,
             ];
         }
 
@@ -297,7 +318,7 @@ class PurchaseOrderController extends Controller
             $this->throwIfUniqueViolation($exception);
         }
 
-        $purchaseOrder->load(['items.item', 'items.allocations']);
+        $purchaseOrder->load(['items.item', 'items.allocations', 'items.preplistItem.sources.projectItem']);
 
         $content = PurchaseOrderWorkbook::build($purchaseOrder, $purchaseOrder->items);
 
@@ -321,7 +342,9 @@ class PurchaseOrderController extends Controller
             'quotation.preplist',
             'items.item',
             'items.receipts.receiver',
-            'items.allocations',
+            'items.receipts.allocations',
+            'items.allocations.projectItem.project',
+            'items.preplistItem.sources.projectItem.item',
         ]);
 
         return view('Purchaseorder.show', ['purchaseOrder' => $purchaseOrder]);
@@ -332,7 +355,7 @@ class PurchaseOrderController extends Controller
      */
     public function downloadWorkbook(PurchaseOrder $purchaseOrder)
     {
-        $purchaseOrder->load(['items.item', 'items.allocations']);
+        $purchaseOrder->load(['items.item', 'items.allocations', 'items.preplistItem.sources.projectItem']);
 
         $path = $this->workbookPath($purchaseOrder);
 
@@ -351,7 +374,7 @@ class PurchaseOrderController extends Controller
      */
     public function downloadPdf(PurchaseOrder $purchaseOrder)
     {
-        $purchaseOrder->load(['supplier', 'quotation.preplist', 'items.item', 'items.quotationItem']);
+        $purchaseOrder->load(['supplier', 'quotation.preplist', 'items.item', 'items.quotationItem', 'items.preplistItem.sources.projectItem.item']);
 
         $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('Purchaseorder.pdf', ['purchaseOrder' => $purchaseOrder])
             ->setPaper('a4', 'portrait');
@@ -422,6 +445,11 @@ class PurchaseOrderController extends Controller
 
     /**
      * Cancel a purchase order before it is completed.
+     *
+     * When part of the order has already been received, only the quantity
+     * that never arrived is cancelled: received stock stays with the projects
+     * it was delegated to, and each line's outstanding quantity drops to zero
+     * without rewriting the original order.
      */
     public function cancel(Request $request, PurchaseOrder $purchaseOrder)
     {
@@ -436,6 +464,20 @@ class PurchaseOrderController extends Controller
         ]);
 
         DB::transaction(function () use ($purchaseOrder, $validated) {
+            $purchaseOrder->load('items.receipts');
+
+            foreach ($purchaseOrder->items as $line) {
+                $lacking = $line->remainingPieces();
+
+                if ($lacking < 1) {
+                    continue;
+                }
+
+                $line->update([
+                    'cancelled_qty' => $line->cancelledQty() + $lacking,
+                ]);
+            }
+
             $purchaseOrder->update([
                 'status' => PurchaseOrder::STATUS_CANCELLED,
                 'cancelled_at' => now(),
@@ -445,9 +487,14 @@ class PurchaseOrderController extends Controller
             ActivityLogger::log('Edited', 'Purchase Order', $purchaseOrder->po_number, $purchaseOrder);
         });
 
+        $purchaseOrder->load('items.receipts');
+        $hasReceivedStock = $purchaseOrder->items->contains(fn (PurchaseOrderItem $item) => $item->receivedQty() > 0);
+
         return redirect()
             ->route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id])
-            ->with('status', 'Purchase order '.$purchaseOrder->po_number.' has been cancelled.');
+            ->with('status', $hasReceivedStock
+                ? 'Purchase order '.$purchaseOrder->po_number.' has been cancelled. The received stock stays with its projects; only the lacking quantity was cancelled.'
+                : 'Purchase order '.$purchaseOrder->po_number.' has been cancelled.');
     }
 
     /**
@@ -487,6 +534,8 @@ class PurchaseOrderController extends Controller
         $expected = $request->validate([
             'received_qty' => ['nullable', 'integer', 'min:1'],
             'expected_received' => ['nullable', 'boolean'],
+            'delegations' => ['nullable', 'array'],
+            'delegations.*' => ['integer', 'min:0'],
         ]);
 
         if (isset($expected['expected_received']) && (bool) $expected['expected_received'] !== $purchaseOrderItem->isReceived()) {
@@ -511,8 +560,61 @@ class PurchaseOrderController extends Controller
                 ->withErrors(['purchase_order' => 'Enter a received quantity between 1 and '.$remaining.' for this line.']);
         }
 
-        DB::transaction(function () use ($request, $purchaseOrder, $purchaseOrderItem, $qty) {
-            PurchaseReceipts::finalize($purchaseOrderItem, $request->user()->id, $qty);
+        // A line shared by several projects asks the receiver where the stock
+        // should go. The delegation must account for the whole delivery; the
+        // modal prefills a proportional split, but the user can override it.
+        $delegations = null;
+
+        if (array_key_exists('delegations', $expected)) {
+            $purchaseOrderItem->loadMissing('allocations.projectItem.project', 'receipts.allocations');
+
+            if ($purchaseOrderItem->allocations->count() > 1) {
+                $recipients = collect(PurchaseReceipts::recipients($purchaseOrderItem))->keyBy('id');
+
+                $unknown = collect($expected['delegations'] ?? [])
+                    ->keys()
+                    ->map(fn ($id) => (int) $id)
+                    ->reject(fn ($id) => $recipients->has($id));
+
+                if ($unknown->isNotEmpty()) {
+                    return redirect()
+                        ->route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id])
+                        ->withErrors(['purchase_order' => 'One of the selected projects is no longer part of this line. Refresh the page and try again.']);
+                }
+
+                $submitted = collect($expected['delegations'] ?? [])
+                    ->mapWithKeys(fn ($value, $id) => [(int) $id => (int) $value])
+                    ->filter(fn ($value) => $value > 0);
+
+                if ((int) $submitted->sum() !== $qty) {
+                    return redirect()
+                        ->route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id])
+                        ->withErrors(['purchase_order' => 'Assign the full received quantity across the projects ('.$submitted->sum().' of '.$qty.' assigned).'])
+                        ->withInput();
+                }
+
+                // Never let a project receive more than its own requirement
+                // still needs — the modal caps its inputs, and the server
+                // enforces the same limit for stale pages / crafted posts.
+                foreach ($submitted as $projectItemId => $delegatedQty) {
+                    $recipient = $recipients->get((int) $projectItemId);
+
+                    if ($recipient === null || $delegatedQty <= (int) $recipient['limit']) {
+                        continue;
+                    }
+
+                    return redirect()
+                        ->route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id])
+                        ->withErrors(['purchase_order' => 'The project "'.$recipient['label'].'" only needs '.$recipient['limit'].' more '.$recipient['unit'].' — reduce its share.'])
+                        ->withInput();
+                }
+
+                $delegations = $submitted->all();
+            }
+        }
+
+        DB::transaction(function () use ($request, $purchaseOrder, $purchaseOrderItem, $qty, $delegations) {
+            PurchaseReceipts::finalize($purchaseOrderItem, $request->user()->id, $qty, false, $delegations);
 
             $this->refreshReceiptStatus($purchaseOrder);
 

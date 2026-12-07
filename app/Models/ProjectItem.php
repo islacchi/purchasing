@@ -26,6 +26,8 @@ class ProjectItem extends Model
         'project_id',
         'item_id',
         'item_no',
+        'box_size',
+        'box_size_overridden',
         'quantity',
         'in_stock',
         'unit_cost',
@@ -43,17 +45,25 @@ class ProjectItem extends Model
         return [
             'quantity' => 'integer',
             'in_stock' => 'integer',
+            'box_size' => 'integer',
+            'box_size_overridden' => 'boolean',
             'unit_cost' => 'decimal:2',
             'awarded_unit_price' => 'decimal:2',
         ];
     }
 
     /**
-     * The box-size requirement of the catalog item, when it has one.
+     * The box-size requirement for this project line.
+     *
+     * A project save snapshots the submitted box size (including a blank
+     * value) and marks it as overridden. Rows created outside the project
+     * form, and legacy rows, fall back to the catalog item's pack.
      */
     public function boxSize(): ?int
     {
-        $boxSize = $this->item?->box_size;
+        $boxSize = $this->box_size_overridden
+            ? $this->box_size
+            : ($this->box_size ?? $this->item?->box_size);
 
         return $boxSize !== null && (int) $boxSize > 0 ? (int) $boxSize : null;
     }
@@ -90,7 +100,16 @@ class ProjectItem extends Model
      */
     public function remainingPieces(): int
     {
-        return max(0, $this->requiredPieces() - $this->inStockPieces());
+        return $this->remainingPiecesWithPack($this->boxSize());
+    }
+
+    /**
+     * Remaining pieces when this line is interpreted through a pack chosen by
+     * its prep list. A blank project pack inherits the prep list's standard.
+     */
+    public function remainingPiecesWithPack(?int $boxSize): int
+    {
+        return max(0, BoxQuantity::toPieces((int) $this->quantity, $boxSize) - $this->inStockPieces());
     }
 
     /**
@@ -100,7 +119,15 @@ class ProjectItem extends Model
      */
     public function remainingQuantity(): int
     {
-        return BoxQuantity::toBoxes($this->remainingPieces(), $this->boxSize());
+        return $this->remainingQuantityWithPack($this->boxSize());
+    }
+
+    /**
+     * Remaining quantity expressed in the given pack's unit.
+     */
+    public function remainingQuantityWithPack(?int $boxSize): int
+    {
+        return BoxQuantity::toBoxes($this->remainingPiecesWithPack($boxSize), $boxSize);
     }
 
     /**

@@ -258,15 +258,17 @@ class PreplistController extends Controller
                 $awardedPrices = $sources
                     ->map(fn ($source) => $source->projectItem?->awarded_unit_price)
                     ->filter();
-                $remaining = $preplistItem->remainingQuantity();
+                $remaining = $preplistItem->displayQuantity();
 
                 return [
                     'id' => $preplistItem->id,
                     'name' => $preplistItem->item?->name ?? 'Item',
-                    'unit' => $preplistItem->item?->unit ?? 'unit',
+                    'unit' => $preplistItem->displayUnit(),
                     'remaining' => $remaining,
                     'remaining_pieces' => $preplistItem->remainingPieces(),
                     'box_size' => $preplistItem->boxSize(),
+                    'mixed_box_sizes' => $preplistItem->hasMixedBoxSizes(),
+                    'box_sizes' => $preplistItem->boxSizes(),
                     'shelf_life' => (int) $preplistItem->min_shelf_life_months,
                     'suggested_price' => $awardedPrices->isNotEmpty() ? (float) $awardedPrices->max() : null,
                     'source_count' => $sources->count(),
@@ -405,7 +407,7 @@ class PreplistController extends Controller
             ]
         );
 
-        $purchaseOrder->load(['items.item', 'items.allocations']);
+        $purchaseOrder->load(['items.item', 'items.allocations', 'items.preplistItem.sources.projectItem']);
 
         // Generate the Excel workbook now and return it as an attachment —
         // clicking "Create draft purchase order" hands the user the file
@@ -496,8 +498,8 @@ class PreplistController extends Controller
     }
 
     /**
-     * Soft-delete a prep list. Hard-deletes every linked quotation that is
-     * still unprogressed (no prices, no document, no PO reference). A prep
+     * Permanently delete a prep list. Hard-deletes every linked quotation that
+     * is still unprogressed (no prices, no document, no PO reference). A prep
      * list with at least one progressed quotation cannot be deleted.
      */
     public function destroy(Preplist $preplist)
@@ -578,8 +580,10 @@ class PreplistController extends Controller
                 return [
                     'key' => (string) $preplistItem->id,
                     'name' => $preplistItem->item?->name ?? 'Item',
-                    'total' => $preplistItem->remainingQuantity(),
-                    'unit' => $preplistItem->item?->unit ?? '',
+                    'total' => $preplistItem->displayQuantity(),
+                    'unit' => $preplistItem->displayUnit(),
+                    'mixed_box_sizes' => $preplistItem->hasMixedBoxSizes(),
+                    'box_sizes' => $preplistItem->boxSizes(),
                     'shelf_life' => (int) $preplistItem->min_shelf_life_months,
                 ];
             })
@@ -683,17 +687,13 @@ class PreplistController extends Controller
                     ->first();
 
                 // Remember which items this RFQ asked for so the quotation
-                // module tracks the same subset, not the whole prep list.
-                // Already-priced lines stay in scope when an RFQ is
-                // regenerated with a different selection.
-                $pricedIds = $existing
-                    ? $existing->quotedItems()->pluck('preplist_item_id')->all()
-                    : [];
-
+                // module tracks the same subset, not the whole prep list. The
+                // current selection replaces the previous RFQ scope; already
+                // priced lines that are part of this selection stay in scope
+                // through the quotation tracker's requested/quoted union.
                 $payload = [
                     'generated_at' => now(),
                     'requested_preplist_item_ids' => collect($workbook['item_ids'])
-                        ->merge($pricedIds)
                         ->map(fn ($id) => (int) $id)
                         ->unique()
                         ->values()

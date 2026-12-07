@@ -529,7 +529,7 @@ class PreplistTest extends TestCase
             ->assertRedirect(route('preplist'))
             ->assertSessionHas('status');
 
-        $this->assertSoftDeleted('preplists', ['id' => $preplist->id]);
+        $this->assertDatabaseMissing('preplists', ['id' => $preplist->id]);
     }
 
     public function test_preplist_can_be_deleted_when_its_quotations_are_all_awaiting_quote(): void
@@ -558,7 +558,7 @@ class PreplistTest extends TestCase
             ->delete(route('preplist.destroy', ['preplist' => $preplist->id]))
             ->assertRedirect(route('preplist'));
 
-        $this->assertNotNull(Preplist::withTrashed()->find($preplist->id)->deleted_at);
+        $this->assertDatabaseMissing('preplists', ['id' => $preplist->id]);
         $this->assertDatabaseMissing('quotations', ['id' => $quotation->id]);
         $this->assertDatabaseCount('quotations', 0);
     }
@@ -598,7 +598,7 @@ class PreplistTest extends TestCase
             ->delete(route('preplist.destroy', ['preplist' => $preplist->id]))
             ->assertSessionHasErrors('preplist');
 
-        $this->assertNull(Preplist::withTrashed()->find($preplist->id)->deleted_at);
+        $this->assertDatabaseHas('preplists', ['id' => $preplist->id]);
         $this->assertDatabaseHas('quotations', ['id' => $quotation->id]);
 
         // The detail page floats the anti-delete overlay explaining the block,
@@ -638,7 +638,7 @@ class PreplistTest extends TestCase
             ->delete(route('preplist.destroy', ['preplist' => $preplist->id]))
             ->assertSessionHasErrors('preplist');
 
-        $this->assertNull(Preplist::withTrashed()->find($preplist->id)->deleted_at);
+        $this->assertDatabaseHas('preplists', ['id' => $preplist->id]);
     }
 
     public function test_preplist_cannot_be_deleted_when_a_quotation_has_a_po(): void
@@ -675,7 +675,7 @@ class PreplistTest extends TestCase
             ->delete(route('preplist.destroy', ['preplist' => $preplist->id]))
             ->assertSessionHasErrors('preplist');
 
-        $this->assertNull(Preplist::withTrashed()->find($preplist->id)->deleted_at);
+        $this->assertDatabaseHas('preplists', ['id' => $preplist->id]);
     }
 
     public function test_preplist_requires_at_least_one_project_item(): void
@@ -1071,6 +1071,67 @@ class PreplistTest extends TestCase
             $firstRfqNumber,
             Quotation::where('supplier_id', $supplier->id)->value('rfq_number'),
         );
+    }
+
+    public function test_generate_rfq_replaces_the_previous_rfq_item_scope_instead_of_accumulating_it(): void
+    {
+        Storage::fake('local');
+
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity);
+        $firstItem = $this->item(['name' => 'RfqScopeFirstItem']);
+        $firstSource = $this->projectItem($project, $firstItem, ['quantity' => 20]);
+        $secondItem = $this->item(['name' => 'RfqScopeSecondItem']);
+        $secondSource = $this->projectItem($project, $secondItem, ['quantity' => 20]);
+        $supplier = Supplier::create(['name' => 'Rfq Scope Supplier']);
+
+        $preplist = $this->compile($user, [
+            'name' => 'RFQ scope batch',
+            'sources' => [$firstSource->id, $secondSource->id],
+            'shelf_life' => [$firstSource->id => 0, $secondSource->id => 0],
+        ]);
+
+        $preplistItems = PreplistItem::query()
+            ->where('preplist_id', $preplist->id)
+            ->orderBy('item_id')
+            ->get()
+            ->keyBy('item_id');
+
+        $firstPreplistItem = $preplistItems[$firstItem->id];
+        $secondPreplistItem = $preplistItems[$secondItem->id];
+
+        $this->actingAs($user)
+            ->postJson(route('preplist.generate-rfq.excel', ['preplist' => $preplist->id]), [
+                'files' => [
+                    ['supplier' => $supplier->name, 'items' => [$firstPreplistItem->id]],
+                ],
+            ])
+            ->assertOk();
+
+        $quotation = Quotation::query()
+            ->where('preplist_id', $preplist->id)
+            ->where('supplier_id', $supplier->id)
+            ->firstOrFail();
+
+        QuotationItem::create([
+            'quotation_id' => $quotation->id,
+            'preplist_item_id' => $secondPreplistItem->id,
+            'unit_price' => 75.00,
+            'quoted_at' => now(),
+        ]);
+
+        $this->actingAs($user)
+            ->postJson(route('preplist.generate-rfq.excel', ['preplist' => $preplist->id]), [
+                'files' => [
+                    ['supplier' => $supplier->name, 'items' => [$firstPreplistItem->id]],
+                ],
+            ])
+            ->assertOk();
+
+        $quotation->refresh();
+
+        $this->assertSame([$firstPreplistItem->id], $quotation->trackedPreplistItemIds());
     }
 
     public function test_generate_rfq_excel_rejects_items_from_another_prep_list(): void

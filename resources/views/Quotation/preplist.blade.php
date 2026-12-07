@@ -80,9 +80,11 @@
                                 @php
                                     $line = $section['lines'][$preplistItem->id] ?? null;
                                     $itemName = $preplistItem->item?->name ?? 'Item';
-                                    $unit = $preplistItem->item?->unit ?? '';
-                                    $requested = $preplistItem->remainingQuantity();
-                                    $itemBox = $preplistItem->item?->box_size !== null ? (int) $preplistItem->item->box_size : null;
+                                    $unit = $preplistItem->displayUnit();
+                                    $requested = $preplistItem->displayQuantity();
+                                    $itemBox = $preplistItem->boxSize();
+                                    $mixedBoxSizes = $preplistItem->hasMixedBoxSizes();
+                                    $boxSizes = $preplistItem->boxSizes();
                                     $highlight = $highlights[$preplistItem->id] ?? ['best_price' => null, 'best_expiry' => null];
                                     $lineIsBestPrice = $line !== null
                                         && $line['effective_unit_price'] !== null
@@ -98,8 +100,11 @@
                                     <div class="min-w-0 break-words">
                                         <p class="text-gray-900"><span class="font-medium">{{ $itemName }}</span>
                                             <span class="text-xs text-gray-500"> · {{ $requested }} {{ $unit }}</span>
-                                            @if ($line && ($line['supplier_box_size'] ?? null) && $itemBox !== null && $line['supplier_box_size'] !== $itemBox)
-                                                <span class="block text-[10px] font-medium text-amber-700">{{ $line['supplier_box_size'] }}/box; needs {{ $line['needed_their_boxes'] }} their boxes for {{ $requested }} req.</span>
+                                            @if ($mixedBoxSizes)
+                                                <span class="block text-[10px] font-medium text-amber-700">Mixed packs ({{ implode(' / ', $boxSizes) }}) — total {{ number_format($requested) }} pcs</span>
+                                            @endif
+                                            @if ($line && ($line['supplier_box_size'] ?? null) && ($itemBox !== null || $mixedBoxSizes) && $line['supplier_box_size'] !== $itemBox)
+                                                <span class="block text-[10px] font-medium text-amber-700">{{ $line['supplier_box_size'] }}/box; needs {{ $line['needed_their_boxes'] }} their boxes for {{ number_format($requested) }} {{ $unit }} req.</span>
                                             @endif
                                         </p>
                                         @if ($line && $line['unit_price'] !== null)
@@ -115,14 +120,16 @@
                                                     @endif
                                                 @endif
                                             </p>
-                                            @if ($itemBox)
+                                            @if ($itemBox || $mixedBoxSizes)
                                                 <p class="mt-0.5 text-[10px] font-medium text-gray-400">
-                                                    @if ($itemBox)
+                                                    @if ($mixedBoxSizes)
+                                                        Req: Mixed packs ({{ implode(' / ', $boxSizes) }})
+                                                    @elseif ($itemBox)
                                                         Req: Box of {{ $itemBox }}
                                                     @endif
                                                     @if (($line['supplier_box_size'] ?? null))
                                                         <span class="ml-1 rounded bg-amber-50 px-1 py-0.5 font-semibold text-amber-700">Supplier: Box of {{ $line['supplier_box_size'] }}</span>
-                                                    @elseif ($itemBox)
+                                                    @elseif ($itemBox || $mixedBoxSizes)
                                                         <span class="ml-1 text-gray-300">· pack not stated</span>
                                                     @endif
                                                 </p>
@@ -333,14 +340,20 @@
                                 @foreach ($items as $preplistItem)
                                     @php
                                         $matrixItemName = $preplistItem->item?->name ?? 'Item';
-                                        $matrixUnit = $preplistItem->item?->unit ?? '';
+                                        $matrixUnit = $preplistItem->displayUnit();
+                                        $matrixQuantity = $preplistItem->displayQuantity();
+                                        $matrixMixed = $preplistItem->hasMixedBoxSizes();
                                         $matrixHighlight = $highlights[$preplistItem->id] ?? ['best_price' => null, 'best_expiry' => null];
                                         $matrixBest = $matrixHighlight['best_price'];
                                     @endphp
                                     <tr class="transition-colors hover:bg-gray-50">
                                         <td class="sticky left-0 z-10 border-r border-gray-200 bg-white px-4 py-2.5">
                                             <p class="font-semibold text-gray-900">{{ $matrixItemName }}</p>
-                                            <p class="text-[10px] text-gray-500">{{ $preplistItem->remainingQuantity() }} {{ $matrixUnit }}</p>
+                                            <p class="text-[10px] text-gray-500">{{ $matrixQuantity }} {{ $matrixUnit }}
+                                                @if ($matrixMixed)
+                                                    · mixed packs
+                                                @endif
+                                            </p>
                                         </td>
                                         @foreach ($sections as $section)
                                             @php
@@ -413,7 +426,8 @@
                 @foreach ($items as $preplistItem)
                     @php
                         $printName = $preplistItem->item?->name ?? 'Item';
-                        $printUnit = $preplistItem->item?->unit ?? '';
+                        $printUnit = $preplistItem->displayUnit();
+                        $printQuantity = $preplistItem->displayQuantity();
                         $printHighlight = $highlights[$preplistItem->id] ?? ['best_price' => null, 'best_expiry' => null];
                         $printBest = $printHighlight['best_price'];
                         $printBestExpiry = $printHighlight['best_expiry'];
@@ -421,7 +435,7 @@
                     @endphp
                     <tr>
                         <td style="border:1px solid #000; padding:4pt; font-weight:600;">{{ $printName }}</td>
-                        <td style="border:1px solid #000; padding:4pt; text-align:right;">{{ $preplistItem->remainingQuantity() }}</td>
+                        <td style="border:1px solid #000; padding:4pt; text-align:right;">{{ $printQuantity }}</td>
                         <td style="border:1px solid #000; padding:4pt;">{{ $printUnit }}</td>
                         @foreach ($sections as $section)
                             @php

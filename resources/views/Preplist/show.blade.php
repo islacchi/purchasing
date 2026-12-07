@@ -38,37 +38,44 @@
                 if ($projectId === null) {
                     continue;
                 }
-                $perProject[$projectId] = ($perProject[$projectId] ?? 0) + (int) ($source->projectItem?->remainingQuantity() ?? 0);
+                $perProject[$projectId] = ($perProject[$projectId] ?? 0) + $preplistItem->sourcePieces($source);
             }
         }
         $projectTotals = collect($perProject);
 
         $itemRows = $preplist->items->map(function ($preplistItem) {
-            $unit = $preplistItem->item?->unit ?? '';
-            $requested = $preplistItem->remainingQuantity();
-            $sources = $preplistItem->sources->map(function ($source) use ($unit) {
+            $displayUnit = $preplistItem->displayUnit();
+            $requested = $preplistItem->displayQuantity();
+            $mixed = $preplistItem->hasMixedBoxSizes();
+            $packs = $preplistItem->boxSizes();
+            $sources = $preplistItem->sources->map(function ($source) use ($preplistItem) {
                 return [
                     'name' => $source->projectItem?->project?->title ?? 'Project removed',
                     'reference' => $source->projectItem?->project?->reference_no ?? '—',
-                    'qty' => (int) ($source->projectItem?->remainingQuantity() ?? 0),
-                    'unit' => $unit !== '' ? $unit : 'unit',
+                    'qty' => $preplistItem->sourceDisplayQuantity($source),
+                    'pieces' => $preplistItem->sourcePieces($source),
+                    'box_size' => $preplistItem->sourceBoxSize($source),
+                    'inherited_box_size' => $preplistItem->sourceInheritsBoxSize($source),
+                    'unit' => $preplistItem->sourceDisplayUnit($source),
                 ];
             });
 
             return [
                 'id' => $preplistItem->id,
                 'name' => $preplistItem->item?->name ?? 'Item',
-                'unit' => $unit !== '' ? $unit : 'unit',
+                'unit' => $displayUnit,
                 'requested' => $requested,
+                'mixed_box_sizes' => $mixed,
+                'box_sizes' => $packs,
                 'shelf_life' => (int) $preplistItem->min_shelf_life_months,
                 'source_count' => $sources->count(),
-                'source_unit_total' => $sources->sum('qty'),
+                'source_pieces_total' => $preplistItem->remainingPieces(),
                 'sources' => $sources,
                 'status' => $requested > 0 ? 'To procure' : 'Fulfilled',
             ];
         });
 
-        $totalRequested = $itemRows->sum('requested');
+        $totalRequestedPieces = $itemRows->sum('source_pieces_total');
         $hasBlocked = ($blockedQuotations ?? collect())->isNotEmpty();
     @endphp
 
@@ -182,7 +189,7 @@
                                 <div class="mt-2 flex items-center justify-between gap-3">
                                     <p class="text-xs text-gray-500">{{ $project->reference_no }}</p>
                                     @if ($projectTotals->get($project->id))
-                                        <span class="whitespace-nowrap rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-800">{{ number_format($projectTotals[$project->id]) }} units</span>
+                                        <span class="whitespace-nowrap rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-800">{{ number_format($projectTotals[$project->id]) }} pcs</span>
                                     @endif
                                 </div>
                             </a>
@@ -200,7 +207,7 @@
                 <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-4 py-3">
                     <div>
                         <h3 class="text-sm font-bold uppercase tracking-wider text-gray-700">Items · {{ $itemRows->count() }} {{ $itemRows->count() === 1 ? 'line' : 'lines' }} · across {{ $sourceProjects->count() }} {{ $sourceProjects->count() === 1 ? 'project' : 'projects' }}</h3>
-                        <p class="mt-0.5 text-xs text-gray-500">Total to procure: {{ number_format($totalRequested) }} units</p>
+                        <p class="mt-0.5 text-xs text-gray-500">Total to procure: {{ number_format($totalRequestedPieces) }} pcs</p>
                     </div>
                 </div>
                 <div class="min-h-0 flex-1 overflow-auto">
@@ -244,6 +251,12 @@
                                     <td class="whitespace-nowrap px-4 py-2.5 text-center align-top">
                                         <span class="text-sm font-semibold text-gray-900">{{ number_format($row['requested']) }}</span>
                                         <span class="text-xs text-gray-500">{{ $row['unit'] }}</span>
+                                        @if ($row['mixed_box_sizes'])
+                                            <span class="mt-1 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800" title="Source projects use different box sizes; the total is shown in pieces.">Mixed packs</span>
+                                            <span class="mt-1 block text-[10px] font-medium text-amber-700">
+                                                Mixed box sizes ({{ implode(' / ', $row['box_sizes']) }}) — total shown in pieces.
+                                            </span>
+                                        @endif
                                     </td>
                                     <td class="px-4 py-2.5 align-top text-sm text-gray-700">
                                         @if ($row['shelf_life'] > 0)
@@ -253,7 +266,7 @@
                                         @endif
                                     </td>
                                     <td class="px-4 py-2.5 align-top text-sm text-gray-700">
-                                        {{ $row['source_count'] }} project{{ $row['source_count'] === 1 ? '' : 's' }} · {{ number_format($row['source_unit_total']) }} {{ $row['unit'] }}
+                                        {{ $row['source_count'] }} project{{ $row['source_count'] === 1 ? '' : 's' }} · {{ number_format($row['source_pieces_total']) }} pcs
                                     </td>
                                     <td class="whitespace-nowrap px-4 py-2.5 text-center align-top">
                                         @if ($row['status'] === 'To procure')
@@ -270,7 +283,14 @@
                                 @foreach ($row['sources'] as $source)
                                     <tr class="source-row hidden transition-colors hover:bg-[#e4edf0]" data-source-of="{{ $row['id'] }}">
                                         <td colspan="5" class="border-t border-dashed border-gray-200 py-1.5 pl-10 pr-4 text-xs text-gray-500">
-                                            <span class="mr-1 text-gray-400">↳</span>Contributes <span class="font-semibold text-gray-800">{{ number_format($source['qty']) }} {{ $source['unit'] }}</span> · <span class="text-gray-700">{{ $source['name'] }}</span> · <span class="text-gray-500">{{ $source['reference'] }}</span>
+                                            <span class="mr-1 text-gray-400">↳</span>Contributes <span class="font-semibold text-gray-800">{{ number_format($source['qty']) }} {{ $source['unit'] }}</span>
+                                            @if (! empty($source['box_size']))
+                                                <span class="text-gray-400">({{ number_format($source['pieces']) }} pcs · {{ $source['box_size'] }}/box)</span>
+                                            @endif
+                                            @if (! empty($source['inherited_box_size']))
+                                                <span class="text-amber-700">inherits {{ $source['box_size'] }}/box from another project</span>
+                                            @endif
+                                            · <span class="text-gray-700">{{ $source['name'] }}</span> · <span class="text-gray-500">{{ $source['reference'] }}</span>
                                         </td>
                                     </tr>
                                 @endforeach

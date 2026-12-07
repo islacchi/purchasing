@@ -50,6 +50,21 @@
         $canManagePurchaseOrder = auth()->user()?->canModule('purchase-order', 'manage') ?? false;
         $poClosed = in_array($purchaseOrder->status, [\App\Models\PurchaseOrder::STATUS_COMPLETED, \App\Models\PurchaseOrder::STATUS_CANCELLED], true);
 
+        // A partly received order can still be cancelled — but only for what
+        // never arrived. The modal spells that lacking quantity out.
+        $hasReceivedStock = $items->contains(fn ($item) => $item->receivedQty() > 0);
+        $lackingLines = $items->filter(fn ($item) => $item->remainingPieces() > 0)->values();
+        $lackingSummaries = $lackingLines->map(function ($item) {
+            $unit = $item->trackedInPieces() ? 'pcs' : ($item->item?->unit ?? 'units');
+
+            return number_format($item->remainingPieces()).' '.$unit;
+        });
+        $cancelHeadline = $hasReceivedStock && $lackingLines->isNotEmpty()
+            ? ($lackingLines->count() === 1
+                ? 'Cancel order for the lacking '.number_format($lackingLines->first()->remainingPieces()).'?'
+                : 'Cancel order for the lacking quantities?')
+            : 'Cancel purchase order?';
+
         $supplierName = $supplier?->name ?? 'Supplier removed';
 
         $initials = collect(explode(' ', $supplierName))
@@ -286,7 +301,7 @@
                             <th scope="col" class="whitespace-nowrap px-3 py-2.5 text-center">Qty</th>
                             <th scope="col" class="whitespace-nowrap px-3 py-2.5 text-center">Shelf life req.</th>
                             <th scope="col" class="whitespace-nowrap px-3 py-2.5 text-right">{{ $purchaseOrder->isLocalPurchase() ? 'Local price' : 'Unit price' }}</th>
-                            <th scope="col" class="whitespace-nowrap px-3 py-2.5 text-right">Quoted price per box</th>
+                            <th scope="col" class="whitespace-nowrap px-3 py-2.5 text-right">{{ $purchaseOrder->spansMultipleProjects() ? 'Average Quoted Price' : 'Quoted Price' }}</th>
                             <th scope="col" class="whitespace-nowrap px-3 py-2.5 text-right">Total unit price</th>
                             <th scope="col" class="whitespace-nowrap px-3 py-2.5 text-center">{{ $purchaseOrder->isLocalPurchase() ? 'Bought qty' : 'Received qty' }}</th>
                             <th scope="col" class="whitespace-nowrap px-3 py-2.5 text-center">{{ $purchaseOrder->isLocalPurchase() ? 'Bought' : 'Received' }}</th>
@@ -305,17 +320,37 @@
                                 $unitPrice = $quotBox > 0 && $item->unit_price !== null
                                     ? (float) $item->unit_price / $quotBox
                                     : $item->unit_price;
+
+                                // A line shared by several projects asks the
+                                // receiver where this delivery should land.
+                                $receiveRecipients = $item->allocations->count() > 1
+                                    ? \App\Support\PurchaseReceipts::recipients($item)
+                                    : [];
+
+                                $cancelledQty = $item->cancelledQty();
+                                $hasCancellation = $cancelledQty > 0;
+                                $lineUnit = $item->trackedInPieces()
+                                    ? ' pcs'
+                                    : ' '.($item->item?->unit ?? 'units');
                             @endphp
                             <tr class="odd:bg-white even:bg-[#f2f7f8] transition-colors hover:bg-[#e4edf0]">
                                 <td class="px-3 py-2 text-center text-xs text-gray-400">{{ $loop->iteration }}</td>
                                 <td class="px-3 py-2">
                                     <p class="font-medium text-gray-900 break-words">{{ $item->item?->name ?? 'Item removed' }}</p>
                                     <p class="mt-0.5 text-xs text-gray-500">{{ $item->item?->unit ?? '' }}</p>
+                                    @if ($item->preplistItem?->hasMixedBoxSizes())
+                                        <p class="mt-1 text-[10px] font-medium text-amber-700">
+                                            Mixed box sizes ({{ implode(' / ', $item->preplistItem->boxSizes()) }}) — {{ number_format($item->orderedPieces()) }} pcs ordered in supplier boxes.
+                                        </p>
+                                    @endif
                                 </td>
                                 <td class="whitespace-nowrap px-3 py-2.5 text-center text-gray-700">
                                     {{ $item->qty }}
                                     @if ($item->trackedInPieces())
                                         <span class="mt-0.5 block text-[10px] font-normal text-gray-400">{{ number_format($item->orderedPieces()) }} pcs</span>
+                                    @endif
+                                    @if ($hasCancellation)
+                                        <span class="mt-0.5 block text-[10px] font-medium text-red-600">{{ number_format($cancelledQty) }}{{ $lineUnit }} cancelled</span>
                                     @endif
                                 </td>
                                 <td class="whitespace-nowrap px-3 py-2.5 text-center">
@@ -326,7 +361,7 @@
                                     @endif
                                 </td>
                                 <td class="break-words px-3 py-2 text-right text-gray-700">{{ $item->unit_price === null ? '—' : $peso($unitPrice) }}</td>
-                                <td class="break-words px-3 py-2 text-right text-gray-700">{{ $item->quotationItem?->unit_price === null ? '—' : $peso((float) $item->quotationItem->unit_price) }}</td>
+                                <td class="break-words px-3 py-2 text-right text-gray-700">{{ $item->projectQuotedPrice() === null ? '—' : $peso($item->projectQuotedPrice()) }}</td>
                                 <td class="break-words px-3 py-2 text-right font-semibold text-gray-900">{{ $item->unit_price === null ? '—' : $peso($item->extendedTotal()) }}</td>
                                                                 <td class="whitespace-nowrap px-3 py-2.5 text-center text-gray-700">
                                     @php($receivedQty = $item->receivedQty())
@@ -337,10 +372,10 @@
                                     @php($receivedQty = $item->receivedQty())
                                     @php($tracked = $item->trackedInPieces())
                                     @if ($receivedQty > 0)
-                                        <p class="text-[11px] font-semibold {{ $isReceived ? 'text-green-700' : 'text-amber-700' }}">
+                                        <p class="text-[11px] font-semibold {{ $isReceived ? 'text-green-700' : ($hasCancellation ? 'text-red-700' : 'text-amber-700') }}">
                                             {{ number_format($receivedQty) }} / {{ number_format($item->orderedPieces()) }}{{ $tracked ? ' pcs' : '' }}
                                         </p>
-                                        @if (! $isReceived)
+                                        @if (! $isReceived && ! $hasCancellation)
                                             <p class="mt-0.5 text-[10px] text-gray-400">
                                                 @if ($tracked)
                                                     {{ $item->remainingQty() }} more box{{ $item->remainingQty() === 1 ? '' : 'es' }} of {{ $item->box_size }} {{ $item->remainingPieces() }} pcs left
@@ -351,7 +386,11 @@
                                         @endif
                                     @endif
 
-                                    @if (! $isReceived && $receivedQty > 0)
+                                    @if ($hasCancellation)
+                                        <span class="mt-0.5 inline-flex items-center rounded-full bg-red-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-red-700">
+                                            {{ number_format($cancelledQty) }}{{ $lineUnit }} cancelled
+                                        </span>
+                                    @elseif (! $isReceived && $receivedQty > 0)
                                         <span class="mt-0.5 inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">
                                             Partial
                                         </span>
@@ -385,6 +424,7 @@
                                                 data-po-remaining="{{ $item->remainingPieces() }}"
                                                 data-po-ordered="{{ $item->orderedPieces() }}"
                                                 data-po-pack="{{ $item->trackedInPieces() ? (int) $item->box_size : '' }}"
+                                                data-po-recipients="{{ $receiveRecipients === [] ? '' : json_encode($receiveRecipients) }}"
                                                 class="mt-0.5 inline-flex items-center gap-1 rounded-md border border-[#2a7a94] bg-white px-2 py-1 text-[10px] font-semibold text-[#2a7a94] transition-colors hover:bg-teal-50 focus:outline-none focus:ring-2 focus:ring-teal-300"
                                                 aria-label="Record a received quantity for {{ $item->item?->name ?? 'this line' }}">
                                             <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -466,11 +506,32 @@
                         </svg>
                     </span>
                     <div class="min-w-0">
-                        <h3 id="poCancelTitle" class="text-base font-bold text-gray-900">Cancel purchase order?</h3>
-                        <p class="mt-1 text-sm text-gray-500">
-                            <span class="font-medium text-gray-700">{{ $purchaseOrder->po_number }}</span>
-                            will be cancelled. The supplier should be informed as well.
-                        </p>
+                        <h3 id="poCancelTitle" class="text-base font-bold text-gray-900">{{ $cancelHeadline }}</h3>
+                        @if ($hasReceivedStock && $lackingLines->isNotEmpty())
+                            <p class="mt-1 text-sm text-gray-500">
+                                <span class="font-medium text-gray-700">{{ $purchaseOrder->po_number }}</span>
+                                will have only the quantity that has not arrived
+                                @if ($lackingLines->count() === 1)
+                                    ({{ $lackingSummaries->first() }})
+                                @endif
+                                cancelled. The received stock stays with its projects. The supplier should be informed as well.
+                            </p>
+                            @if ($lackingLines->count() > 1)
+                                <ul class="mt-2 space-y-1 text-xs text-gray-600">
+                                    @foreach ($lackingLines as $line)
+                                        <li class="flex items-start justify-between gap-3">
+                                            <span class="min-w-0 truncate">{{ $line->item?->name ?? 'Line #'.$line->id }}</span>
+                                            <span class="whitespace-nowrap font-medium text-red-600">{{ $lackingSummaries[$loop->index] }}</span>
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            @endif
+                        @else
+                            <p class="mt-1 text-sm text-gray-500">
+                                <span class="font-medium text-gray-700">{{ $purchaseOrder->po_number }}</span>
+                                will be cancelled. The supplier should be informed as well.
+                            </p>
+                        @endif
                         <label for="poCancelReason" class="mt-3 block text-xs font-medium text-gray-600">Reason (optional)</label>
                         <input type="text" id="poCancelReason" name="reason" maxlength="255"
                                class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 placeholder-gray-400 focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-100"
@@ -531,7 +592,7 @@
         <div id="poReceiveModal" data-anim-modal class="hidden fixed inset-0 z-[70] items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="poReceiveTitle">
             <div id="poReceiveOverlay" data-anim-overlay class="absolute inset-0 bg-gray-900/50"></div>
 
-            <form id="poReceiveForm" data-anim-sheet method="POST" class="relative w-full max-w-sm rounded-lg bg-white shadow-xl">
+            <form id="poReceiveForm" data-anim-sheet method="POST" class="relative w-full max-w-md rounded-lg bg-white shadow-xl">
                 @csrf
                 <div class="flex items-start gap-3 px-5 py-4">
                     <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-teal-50">
@@ -558,6 +619,22 @@
                         <span id="poReceiveMax" class="text-xs text-gray-500"></span>
                     </div>
                     <p class="mt-2 text-[11px] text-gray-400">The order becomes Completed only when every line&rsquo;s full quantity is received. You can record the rest on another delivery.</p>
+                </div>
+
+                {{-- Shared lines: let the receiver choose which project(s) the
+                     delivered stock belongs to. Hidden for single-project lines. --}}
+                <div id="poReceiveAllocations" class="hidden px-5 pb-4">
+                    <div class="rounded-lg border border-gray-200 bg-gray-50/70 p-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <p class="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Assign received stock to</p>
+                            <button type="button" id="poReceiveDistribute"
+                                    class="text-[10px] font-semibold text-[#2a7a94] hover:underline">
+                                Split proportionally
+                            </button>
+                        </div>
+                        <div id="poReceiveAllocationList" class="mt-2 space-y-2"></div>
+                        <p id="poReceiveAllocationTotal" class="mt-2 text-[11px] font-medium text-gray-500"></p>
+                    </div>
                 </div>
 
                 <input type="hidden" name="expected_received" value="0">
@@ -707,8 +784,10 @@
 
     <script>
         // Record receipt: clicking Receive opens a modal that asks how many
-        // units arrived. Receipts accumulate; the line only closes once its
-        // full ordered quantity has been covered.
+        // units arrived. When the line is shared by several projects, the
+        // modal also asks where the delivered stock should be delegated.
+        // Receipts accumulate; the line only closes once its full ordered
+        // quantity has been covered.
         (function () {
             const receiveModal = document.getElementById('poReceiveModal');
             const receiveForm = document.getElementById('poReceiveForm');
@@ -719,6 +798,201 @@
             const receiveRemaining = document.getElementById('poReceiveRemaining');
             const receiveQty = document.getElementById('poReceiveQty');
             const receiveMax = document.getElementById('poReceiveMax');
+            const receiveAllocations = document.getElementById('poReceiveAllocations');
+            const receiveAllocationList = document.getElementById('poReceiveAllocationList');
+            const receiveAllocationTotal = document.getElementById('poReceiveAllocationTotal');
+            const receiveDistribute = document.getElementById('poReceiveDistribute');
+
+            let recipients = [];
+            let allocationsDirty = false;
+
+            function formatNumber(value) {
+                return Number(value || 0).toLocaleString('en-PH');
+            }
+
+            function allocationInputs() {
+                return receiveAllocationList
+                    ? Array.from(receiveAllocationList.querySelectorAll('input[data-alloc-id]'))
+                    : [];
+            }
+
+            function updateAllocationTotal() {
+                if (! receiveAllocationTotal) {
+                    return;
+                }
+
+                const assigned = allocationInputs().reduce(function (sum, input) {
+                    const value = parseInt(input.value || '0', 10);
+                    return sum + (Number.isFinite(value) ? Math.max(0, value) : 0);
+                }, 0);
+                const received = parseInt((receiveQty && receiveQty.value) || '0', 10) || 0;
+                const balanced = assigned === received;
+
+                receiveAllocationTotal.textContent = formatNumber(assigned) + ' of ' + formatNumber(received) + ' assigned';
+                receiveAllocationTotal.classList.toggle('text-amber-700', ! balanced);
+                receiveAllocationTotal.classList.toggle('font-semibold', ! balanced);
+                receiveAllocationTotal.classList.toggle('text-gray-500', balanced);
+            }
+
+            // Prefill the inputs in proportion to each project's unassigned
+            // line share, then clamp every value to that project's remaining
+            // requirement. Any capped remainder is handed to projects that
+            // still have room. The user can edit any input afterwards and the
+            // values are submitted as-is.
+            function distributeProportionally() {
+                const inputs = allocationInputs();
+
+                if (! inputs.length || ! receiveQty) {
+                    return;
+                }
+
+                const total = Math.max(0, parseInt(receiveQty.value || '0', 10) || 0);
+                const weights = recipients.map(function (recipient) {
+                    return Math.max(0, parseInt(recipient.remaining, 10) || 0);
+                });
+                const limits = recipients.map(function (recipient) {
+                    return Math.max(0, parseInt(recipient.limit, 10) || 0);
+                });
+                const weightTotal = weights.reduce(function (sum, weight) { return sum + weight; }, 0);
+
+                const shares = inputs.map(function (input, index) {
+                    const base = weightTotal > 0
+                        ? Math.floor(total * weights[index] / weightTotal)
+                        : (index === 0 ? total : 0);
+
+                    return Math.min(Math.max(0, base), limits[index]);
+                });
+
+                let leftover = total - shares.reduce(function (sum, share) { return sum + share; }, 0);
+
+                // Hand the rounding remainder to the last projects that still
+                // have requirement room (the old rounding rule), then fill any
+                // remaining capacity in order if a capped project blocked it.
+                for (let index = shares.length - 1; index >= 0 && leftover > 0; index--) {
+                    const room = limits[index] - shares[index];
+
+                    if (room <= 0) {
+                        continue;
+                    }
+
+                    const add = Math.min(room, leftover);
+                    shares[index] += add;
+                    leftover -= add;
+                }
+
+                for (let index = 0; index < shares.length && leftover > 0; index++) {
+                    const room = limits[index] - shares[index];
+
+                    if (room <= 0) {
+                        continue;
+                    }
+
+                    const add = Math.min(room, leftover);
+                    shares[index] += add;
+                    leftover -= add;
+                }
+
+                inputs.forEach(function (input, index) {
+                    input.value = String(shares[index]);
+                });
+
+                allocationsDirty = false;
+                updateAllocationTotal();
+            }
+
+            function renderRecipients() {
+                if (! receiveAllocationList || ! receiveAllocations) {
+                    return;
+                }
+
+                receiveAllocationList.innerHTML = '';
+
+                if (recipients.length < 2) {
+                    receiveAllocations.classList.add('hidden');
+                    return;
+                }
+
+                recipients.forEach(function (recipient) {
+                    const row = document.createElement('div');
+                    row.className = 'flex items-center gap-2';
+
+                    const info = document.createElement('div');
+                    info.className = 'min-w-0 flex-1';
+
+                    const label = document.createElement('p');
+                    label.className = 'truncate text-xs font-semibold text-gray-800';
+                    label.textContent = recipient.label || 'Project';
+                    label.title = label.textContent;
+
+                    const limit = Math.max(0, parseInt(recipient.limit, 10) || 0);
+                    const lineShare = Math.max(0, parseInt(recipient.remaining, 10) || 0);
+                    const unit = recipient.unit || 'units';
+
+                    const meta = document.createElement('p');
+                    meta.className = 'text-[10px] text-gray-400';
+                    meta.textContent = limit > 0
+                        ? formatNumber(limit) + ' ' + unit + ' still needed'
+                            + (lineShare !== limit ? ' \u00b7 line share ' + formatNumber(lineShare) : '')
+                            + (recipient.reference ? ' \u00b7 ' + recipient.reference : '')
+                        : 'Requirement already covered'
+                            + (recipient.reference ? ' \u00b7 ' + recipient.reference : '');
+
+                    info.appendChild(label);
+                    info.appendChild(meta);
+
+                    const input = document.createElement('input');
+                    input.type = 'number';
+                    input.min = '0';
+                    input.step = '1';
+                    input.value = '0';
+                    input.max = String(limit);
+                    input.name = 'delegations[' + recipient.id + ']';
+                    input.setAttribute('data-alloc-id', String(recipient.id));
+                    input.className = 'w-20 rounded-lg border border-gray-300 px-2 py-1 text-right text-sm focus:outline-none focus:ring-2 focus:ring-teal-300 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400';
+                    input.setAttribute('aria-label', 'Quantity for ' + (recipient.label || 'this project'));
+
+                    if (limit === 0) {
+                        input.disabled = true;
+                    } else {
+                        input.addEventListener('input', function () {
+                            let value = parseInt(input.value || '0', 10);
+
+                            if (! Number.isFinite(value) || value < 0) {
+                                value = 0;
+                            }
+                            if (value > limit) {
+                                value = limit;
+                            }
+
+                            input.value = String(value);
+                            allocationsDirty = true;
+                            updateAllocationTotal();
+                        });
+                    }
+
+                    row.appendChild(info);
+                    row.appendChild(input);
+                    receiveAllocationList.appendChild(row);
+                });
+
+                receiveAllocations.classList.remove('hidden');
+            }
+
+            if (receiveDistribute) {
+                receiveDistribute.addEventListener('click', function () {
+                    distributeProportionally();
+                });
+            }
+
+            if (receiveQty) {
+                receiveQty.addEventListener('input', function () {
+                    if (! allocationsDirty) {
+                        distributeProportionally();
+                    } else {
+                        updateAllocationTotal();
+                    }
+                });
+            }
 
             function openReceiveModal() {
                 AppAnims.openModal(receiveModal);
@@ -751,6 +1025,22 @@
                     receiveForm.setAttribute('action', trigger.getAttribute('data-po-action'));
                     receiveItemName.textContent = trigger.getAttribute('data-po-label') || 'This line';
 
+                    try {
+                        const parsed = JSON.parse(trigger.getAttribute('data-po-recipients') || '[]');
+                        recipients = Array.isArray(parsed) ? parsed : [];
+                    } catch (error) {
+                        recipients = [];
+                    }
+
+                    // The delivery can never exceed what the projects still
+                    // need in total; per-project limits are applied below.
+                    const capacity = recipients.reduce(function (sum, recipient) {
+                        return sum + Math.max(0, parseInt(recipient.limit, 10) || 0);
+                    }, 0);
+                    const allowed = recipients.length >= 2
+                        ? Math.max(1, Math.min(outstanding, capacity))
+                        : Math.max(1, outstanding);
+
                     if (receiveNoun) {
                         receiveNoun.textContent = pack ? 'pieces' : 'units';
                     }
@@ -760,14 +1050,24 @@
                             : '';
                     }
                     if (receiveQty) {
-                        receiveQty.max = String(Math.max(1, outstanding));
-                        receiveQty.value = String(Math.max(1, outstanding));
+                        receiveQty.max = String(allowed);
+                        receiveQty.value = String(allowed);
                     }
                     if (receiveMax) {
-                        receiveMax.textContent = outstanding > 0
+                        let text = outstanding > 0
                             ? 'of ' + outstanding + ' ' + (pack ? 'pieces' : 'units') + ' outstanding' + (pack ? ' — the order is packed in boxes of ' + pack : '')
                             : '';
+
+                        if (recipients.length >= 2 && capacity < outstanding) {
+                            text += ' · only ' + capacity + ' ' + (pack ? 'pieces' : 'units') + ' can still be assigned across the projects.';
+                        }
+
+                        receiveMax.textContent = text;
                     }
+
+                    allocationsDirty = false;
+                    renderRecipients();
+                    distributeProportionally();
 
                     openReceiveModal();
                 });

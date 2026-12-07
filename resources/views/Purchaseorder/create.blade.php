@@ -132,9 +132,17 @@
                                         @php
                                             $isQuoted = $item['unit_price'] !== null;
                                             $lineAmount = $isQuoted ? $item['unit_price'] * $item['max_qty'] : 0;
+                                            $mixed = ! empty($item['mixed_box_sizes']);
                                             $packNote = ! empty($item['supplier_pack']) && ! empty($item['item_pack'])
                                                 ? 'Supplier packs in '.(int) $item['supplier_pack'].'s — qty is their boxes; '.$item['requested'].' internal '.$item['unit'].'('.(int) $item['item_pack'].'s) are needed.'
                                                 : null;
+                                            if ($mixed) {
+                                                $packNote = 'Mixed packs ('.implode(' / ', $item['box_sizes'] ?? []).') — '
+                                                    .number_format((int) ($item['requested_pieces'] ?? $item['requested'])).' pcs needed'
+                                                    .(! empty($item['supplier_pack'])
+                                                        ? '; qty is supplier boxes of '.(int) $item['supplier_pack'].'.'
+                                                        : '; qty is in pieces.');
+                                            }
                                             // Rows are keyed by quotation item id so the store endpoint
                                             // can re-fetch the exact line; unquoted rows use a local key
                                             // and are ignored by the server.

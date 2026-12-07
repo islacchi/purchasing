@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class PurchaseOrderReceipt extends Model
 {
@@ -48,6 +49,17 @@ class PurchaseOrderReceipt extends Model
     public function purchaseOrderItem(): BelongsTo
     {
         return $this->belongsTo(PurchaseOrderItem::class);
+    }
+
+    /**
+     * The explicit project-item delegations recorded with this receipt.
+     *
+     * Older receipts (and receipts recorded before delegation existed) have
+     * no rows here; their stock was split proportionally.
+     */
+    public function allocations(): HasMany
+    {
+        return $this->hasMany(PurchaseOrderReceiptAllocation::class);
     }
 
     /**

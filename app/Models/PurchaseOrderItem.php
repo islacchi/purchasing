@@ -28,6 +28,7 @@ class PurchaseOrderItem extends Model
         'item_id',
         'qty',
         'box_size',
+        'cancelled_qty',
         'unit_price',
         'min_remaining_months',
     ];
@@ -42,6 +43,7 @@ class PurchaseOrderItem extends Model
         return [
             'qty' => 'integer',
             'box_size' => 'integer',
+            'cancelled_qty' => 'integer',
             'unit_price' => 'decimal:2',
             'min_remaining_months' => 'integer',
         ];
@@ -104,6 +106,26 @@ class PurchaseOrderItem extends Model
     }
 
     /**
+     * The quoted price recorded on the source project(s) for this line.
+     *
+     * This is the project's awarded/quoted price, not the supplier's live
+     * quotation price. When several projects share the line, the average of
+     * their quoted prices is returned (a single-project line returns that
+     * project's price unchanged).
+     */
+    public function projectQuotedPrice(): ?float
+    {
+        $prices = collect($this->preplistItem?->sources ?? [])
+            ->groupBy(fn ($source) => $source->projectItem?->project_id)
+            ->map(fn ($group) => $group->first()->projectItem?->awarded_unit_price)
+            ->filter(fn ($price) => $price !== null)
+            ->map(fn ($price) => (float) $price)
+            ->values();
+
+        return $prices->isEmpty() ? null : (float) $prices->avg();
+    }
+
+    /**
      * Whether this line is tracked in base pieces. Local purchases of boxed
      * items store the requirement box size on the line so any pack bought can
      * be reconciled exactly: 10 boxes of 40 = 400 pieces, not 10 boxes.
@@ -131,11 +153,30 @@ class PurchaseOrderItem extends Model
     }
 
     /**
-     * Base pieces still outstanding on this line.
+     * Quantity cancelled on this line. Stored in the same unit as receipts:
+     * base pieces for piece-tracked lines, plain line units otherwise.
+     */
+    public function cancelledQty(): int
+    {
+        return (int) ($this->cancelled_qty ?? 0);
+    }
+
+    /**
+     * Whether part of this line's outstanding quantity was cancelled.
+     */
+    public function hasCancellation(): bool
+    {
+        return $this->cancelledQty() > 0;
+    }
+
+    /**
+     * Base pieces still outstanding on this line. Cancelling only the
+     * unreceived remainder brings this to zero without changing the ordered
+     * quantity or the stock already delivered to the projects.
      */
     public function remainingPieces(): int
     {
-        return max(0, $this->orderedPieces() - $this->receivedQty());
+        return max(0, $this->orderedPieces() - $this->receivedQty() - $this->cancelledQty());
     }
 
     /**
@@ -158,16 +199,21 @@ class PurchaseOrderItem extends Model
     }
 
     /**
-     * Quantity-driven receiving state: pending, partial or completed.
+     * Quantity-driven receiving state: pending, partial, cancelled or
+     * completed. A partly received line whose remainder was cancelled counts
+     * as cancelled — it will never be fully received.
      */
     public function receiptState(): string
     {
         $received = $this->receivedQty();
         $ordered = $this->orderedPieces();
+        $cancelled = $this->cancelledQty();
 
         return match (true) {
             $ordered > 0 && $received >= $ordered => 'completed',
+            $cancelled > 0 && $received + $cancelled >= $ordered => 'cancelled',
             $received > 0 => 'partial',
+            $cancelled > 0 => 'cancelled',
             default => 'pending',
         };
     }
