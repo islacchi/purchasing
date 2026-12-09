@@ -129,11 +129,12 @@ class ProjectController extends Controller
     }
 
     /**
-     * JSON suggestions for the project form's item description fields.
+     * JSON description suggestions for the project form's item fields.
      *
-     * Only catalog items already used on a project line are returned, so the
-     * list reflects items staff have actually entered before. Prefix matches
-     * come first, then the most frequently and most recently used items.
+     * Only the names of catalog items already used on a project line are
+     * returned, so the list reflects items staff have actually entered
+     * before. Prefix matches come first, then the most frequently and most
+     * recently used items.
      */
     public function itemSuggestions(Request $request)
     {
@@ -153,8 +154,7 @@ class ProjectController extends Controller
         ));
 
         $items = Item::query()
-            ->select(['id', 'category_id', 'name', 'unit', 'box_size'])
-            ->with('category:id,name')
+            ->select(['name'])
             ->withCount('projectItems')
             ->withMax('projectItems as latest_project_item_id', 'id')
             ->whereHas('projectItems')
@@ -169,14 +169,7 @@ class ProjectController extends Controller
             ->orderBy('name')
             ->limit(8)
             ->get()
-            ->map(fn (Item $item) => [
-                'id' => $item->id,
-                'name' => $item->name,
-                'category' => $item->category?->name,
-                'unit' => $item->unit,
-                'box_size' => $item->box_size,
-                'usage_count' => (int) $item->project_items_count,
-            ])
+            ->map(fn (Item $item) => ['name' => $item->name])
             ->values();
 
         return response()->json(['items' => $items]);

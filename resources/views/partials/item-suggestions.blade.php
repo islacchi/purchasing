@@ -9,9 +9,9 @@
     // Item description suggestions.
     //
     // As staff type an item description on the project form, search the item
-    // catalog for items already used on a project and offer them as a
-    // dropdown. Picking one fills the row's description, category, unit and
-    // box size — quantities and prices stay exactly as the user typed them.
+    // catalog for descriptions already used on a project and offer them as a
+    // dropdown. Picking one fills only the description; the rest of the row
+    // stays exactly as the user left it.
     (function () {
         'use strict';
 
@@ -156,35 +156,12 @@
                 option.setAttribute('role', 'option');
                 option.setAttribute('aria-selected', 'false');
                 option.tabIndex = -1;
-                option.className = 'flex w-full items-start gap-3 px-3 py-2 text-left transition-colors hover:bg-teal-50';
-
-                var main = document.createElement('span');
-                main.className = 'min-w-0 flex-1';
+                option.className = 'w-full px-3 py-2 text-left transition-colors hover:bg-teal-50';
 
                 var name = document.createElement('span');
-                name.className = 'suggestion-name block truncate text-sm font-semibold text-gray-800';
+                name.className = 'suggestion-name block truncate text-sm text-gray-800';
                 name.textContent = item.name || '';
-
-                var metaBits = [
-                    item.category,
-                    item.unit,
-                    item.box_size ? 'Box of ' + item.box_size : null,
-                ].filter(Boolean);
-
-                var meta = document.createElement('span');
-                meta.className = 'mt-0.5 block truncate text-[11px] text-gray-500';
-                meta.textContent = metaBits.join(' · ');
-
-                main.appendChild(name);
-                main.appendChild(meta);
-                option.appendChild(main);
-
-                if (item.usage_count) {
-                    var used = document.createElement('span');
-                    used.className = 'shrink-0 pt-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-400';
-                    used.textContent = 'Used ' + item.usage_count + '×';
-                    option.appendChild(used);
-                }
+                option.appendChild(name);
 
                 list.appendChild(option);
             });
@@ -197,52 +174,16 @@
             positionPanel();
         }
 
-        function setRowField(row, field, value) {
-            var fieldEl = row.querySelector('[name$="[' + field + ']"]');
-
-            if (fieldEl) {
-                fieldEl.value = value === null || value === undefined ? '' : String(value);
-            }
-        }
-
         function select(index) {
             var item = results[index];
             var input = activeInput;
 
-            if (!item || !input || !input.closest) {
-                close();
-                return;
-            }
-
-            var row = input.closest('.item-row');
-
-            if (!row) {
+            if (!item || !input) {
                 close();
                 return;
             }
 
             input.value = item.name || '';
-
-            var category = row.querySelector('select[name$="[category]"]');
-            if (category) {
-                var wanted = String(item.category || '').toLowerCase();
-                var matched = false;
-
-                for (var i = 0; i < category.options.length; i++) {
-                    if (String(category.options[i].value).toLowerCase() === wanted) {
-                        category.value = category.options[i].value;
-                        matched = true;
-                        break;
-                    }
-                }
-
-                if (!matched) {
-                    category.value = '';
-                }
-            }
-
-            setRowField(row, 'unit', item.unit);
-            setRowField(row, 'box_size', item.box_size);
 
             // Let the row logic (add-button state, summary) see the filled
             // description immediately.
@@ -252,11 +193,6 @@
             input.dispatchEvent(new view.Event('input', { bubbles: true }));
 
             close();
-
-            var quantity = row.querySelector('input[name$="[quantity]"]');
-            if (quantity && !quantity.readOnly && !quantity.disabled) {
-                quantity.focus();
-            }
         }
 
         function fetchSuggestions(query, seq) {
