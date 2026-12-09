@@ -15,13 +15,13 @@
         ? 'No quotations'
         : ($comparisonReady ? 'Comparison ready' : 'Awaiting quotes');
     $statusClasses = $sections->isEmpty()
-        ? 'bg-gray-100 text-gray-600 ring-gray-200'
+        ? 'bg-white/10 text-white/70 ring-white/20'
         : ($comparisonReady
-            ? 'bg-green-50 text-green-700 ring-green-200'
-            : 'bg-amber-50 text-amber-700 ring-amber-200');
+            ? 'bg-green-400/15 text-green-200 ring-green-400/30'
+            : 'bg-amber-400/15 text-amber-200 ring-amber-400/30');
     $statusDotClasses = $sections->isEmpty()
-        ? 'bg-gray-400'
-        : ($comparisonReady ? 'bg-green-600' : 'bg-amber-500');
+        ? 'bg-white/50'
+        : ($comparisonReady ? 'bg-green-400' : 'bg-amber-300');
     $unpricedLineCount = max(0, $totalTrackedLines - $totalPricedLines);
     $panelCount = ($expiryTradeoffs->isNotEmpty() ? 1 : 0) + ($awaitingPrices->isNotEmpty() ? 1 : 0);
 @endphp
@@ -40,35 +40,21 @@
     </div>
 
     {{-- Page header --}}
-    <section class="mt-3 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-        <div class="flex flex-col gap-5 px-6 py-5 lg:flex-row lg:items-center lg:justify-between">
+    <section class="mt-3 overflow-hidden rounded-xl border border-[#0e5266] bg-white shadow-md">
+        <div class="flex flex-col gap-4 bg-[#0e5266] px-6 py-5 lg:flex-row lg:items-center lg:justify-between">
             <div class="min-w-0">
-                <p class="text-[10px] font-bold uppercase tracking-[0.2em] text-[#2a7a94]">Quotation · Preplist details</p>
+                <p class="text-[10px] font-bold uppercase tracking-[0.2em] text-teal-300">Quotation · Preplist details</p>
                 <div class="mt-1 flex flex-wrap items-center gap-3">
-                    <h2 class="text-[26px] font-bold leading-tight tracking-tight text-gray-900">{{ $preplist->name }}</h2>
+                    <h2 class="text-[26px] font-bold leading-tight tracking-tight text-white">{{ $preplist->name }}</h2>
                     <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide ring-1 {{ $statusClasses }}">
                         <span class="h-1.5 w-1.5 rounded-full {{ $statusDotClasses }}"></span>
                         {{ $statusLabel }}
                     </span>
                 </div>
-                <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-gray-500">
-                    <span class="inline-flex items-center gap-1.5 rounded-full bg-gray-50 px-2.5 py-1 font-medium text-gray-600 ring-1 ring-gray-200">
-                        <svg class="h-3.5 w-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M14.25 3.75H6A2.25 2.25 0 0 0 3.75 6v12A2.25 2.25 0 0 0 6 20.25h12A2.25 2.25 0 0 0 20.25 18V9.75m-6-6v6h6m-6-6 6 6"/>
-                        </svg>
-                        {{ $preplist->reference_no }}
-                    </span>
-                    <span class="text-gray-300">·</span>
-                    <span>Created {{ $preplist->created_at?->format('M j, Y') ?? '—' }}</span>
-                    <span class="text-gray-300">·</span>
-                    <span>{{ $supplierCount }} supplier{{ $supplierCount === 1 ? '' : 's' }}</span>
-                    <span class="text-gray-300">·</span>
-                    <span>{{ $totalItems }} item{{ $totalItems === 1 ? '' : 's' }}</span>
-                </div>
             </div>
             <div class="flex shrink-0 items-center gap-2">
                 <button type="button" id="preplistPrintBtn"
-                        class="inline-flex items-center gap-2 rounded-lg bg-[#2a7a94] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#236b80]"
+                        class="inline-flex items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/20"
                         title="Print an officio landscape sheet with the full comparison">
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 9V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v5M6 17h12M6 13H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2m-12 0v6a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-6"/>
@@ -76,6 +62,20 @@
                     Print comparison
                 </button>
             </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-6 py-3 text-xs text-gray-500">
+            <span class="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-2.5 py-1 font-medium text-[#0e5266] ring-1 ring-teal-200">
+                <svg class="h-3.5 w-3.5 text-[#2a7a94]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M14.25 3.75H6A2.25 2.25 0 0 0 3.75 6v12A2.25 2.25 0 0 0 6 20.25h12A2.25 2.25 0 0 0 20.25 18V9.75m-6-6v6h6m-6-6 6 6"/>
+                </svg>
+                {{ $preplist->reference_no }}
+            </span>
+            <span class="text-gray-300">·</span>
+            <span>Created {{ $preplist->created_at?->format('M j, Y') ?? '—' }}</span>
+            <span class="text-gray-300">·</span>
+            <span>{{ $supplierCount }} supplier{{ $supplierCount === 1 ? '' : 's' }}</span>
+            <span class="text-gray-300">·</span>
+            <span>{{ $totalItems }} item{{ $totalItems === 1 ? '' : 's' }}</span>
         </div>
     </section>
 
@@ -137,19 +137,19 @@
             </div>
         </div>
 
-        <div class="rounded-xl border border-teal-200 bg-gradient-to-br from-white to-teal-50/70 p-4 shadow-sm ring-1 ring-teal-100">
+        <div class="rounded-xl border border-[#0e5266] bg-[#0e5266] p-4 shadow-md">
             <div class="flex items-start justify-between gap-3">
                 <div>
-                    <p class="text-[10px] font-bold uppercase tracking-widest text-[#2a7a94]">Best-price basket</p>
+                    <p class="text-[10px] font-bold uppercase tracking-widest text-teal-200">Best-price basket</p>
                     @if ($basketItemCount > 0)
-                        <p class="mt-1 text-2xl font-bold tabular-nums text-[#0e5266]">{{ $peso($basketTotal) }}</p>
-                        <p class="mt-0.5 text-[11px] text-gray-500">Across {{ $basketSupplierCount }} supplier{{ $basketSupplierCount === 1 ? '' : 's' }} · {{ $basketItemCount }} of {{ $totalItems }} items</p>
+                        <p class="mt-1 text-2xl font-bold tabular-nums text-white">{{ $peso($basketTotal) }}</p>
+                        <p class="mt-0.5 text-[11px] text-teal-100/80">Across {{ $basketSupplierCount }} supplier{{ $basketSupplierCount === 1 ? '' : 's' }} · {{ $basketItemCount }} of {{ $totalItems }} items</p>
                     @else
-                        <p class="mt-1 text-2xl font-bold tabular-nums text-gray-400">—</p>
-                        <p class="mt-0.5 text-[11px] text-gray-500">No priced quotes yet</p>
+                        <p class="mt-1 text-2xl font-bold tabular-nums text-white/50">—</p>
+                        <p class="mt-0.5 text-[11px] text-teal-100/80">No priced quotes yet</p>
                     @endif
                 </div>
-                <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-50 text-[#2a7a94]">
+                <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-white">
                     <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 7.5h12l1.5 12.75h-15L6 7.5Zm3 0V6a3 3 0 1 1 6 0v1.5"/>
                     </svg>
