@@ -8,7 +8,6 @@ use App\Models\Quotation;
 use App\Models\QuotationItem;
 use App\Support\PackagingAdjuster;
 use App\Support\PurchaseOrderCreator;
-use App\Support\PurchaseOrderWorkbook;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -515,17 +514,13 @@ class PoCartController extends Controller
 
         $request->user()->poCartItems()->delete();
 
-        // Hand the user the generated workbook: clicking "Create draft POs"
-        // downloads the Excel file right after the draft POs are created.
-        $first = $created[0];
-        $first->load(['items.item', 'items.allocations', 'items.preplistItem.sources.projectItem']);
+        // Back to the (now empty) cart: the checkout modal is gone with the
+        // page, and each draft PO's workbook is downloadable from its page.
+        $numbers = collect($created)->pluck('po_number')->implode(', ');
 
-        return response(PurchaseOrderWorkbook::build($first, $first->items), 200, [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition' => 'attachment; filename="'.$first->po_number.'.xlsx"',
-            'Cache-Control' => 'no-store, no-cache, must-revalidate',
-            'Pragma' => 'no-cache',
-        ]);
+        return redirect()
+            ->route('po-cart')
+            ->with('status', 'Draft purchase order'.(count($created) === 1 ? '' : 's').' '.$numbers.' created.');
     }
 
     /**
