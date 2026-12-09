@@ -1,0 +1,236 @@
+erDiagram
+    roles ||--o{ users : has
+    roles ||--o{ role_module_access : grants
+    users ||--o{ activity_logs : performs
+    users ||--o{ projects : creates
+    users ||--o{ preplists : creates
+    users ||--o{ quotations : creates
+    users ||--o{ purchase_orders : creates
+    users ||--o{ purchase_order_receipts : receives
+    users ||--o{ po_cart_items : holds
+    procuring_entities ||--o{ projects : owns
+    item_categories ||--o{ items : groups
+    items ||--o{ project_items : describes
+    items ||--o{ preplist_items : describes
+    items ||--o{ purchase_order_items : describes
+    projects ||--o{ project_items : contains
+    preplists ||--o{ preplist_items : consolidates
+    preplists ||..o{ quotations : "RFQ per supplier, no FK"
+    preplist_items ||--o{ preplist_item_sources : "sourced from"
+    project_items ||--o{ preplist_item_sources : feeds
+    suppliers ||--o{ quotations : receives
+    suppliers ||--o{ purchase_orders : supplies
+    quotations ||--o{ quotation_items : lists
+    preplist_items ||--o{ quotation_items : asked
+    quotation_items ||--o{ po_cart_items : "staged in"
+    quotations |o--o{ purchase_orders : awards
+    purchase_orders ||--o{ purchase_order_items : lines
+    quotation_items |o--o{ purchase_order_items : priced_by
+    preplist_items |o--o{ purchase_order_items : "ordered as"
+    purchase_order_items ||--o{ purchase_order_receipts : received_as
+    purchase_order_items ||--o{ purchase_order_item_allocations : split_to
+    project_items ||--o{ purchase_order_item_allocations : fulfils
+    purchase_order_receipts ||--o{ purchase_order_receipt_allocations : delegated_to
+    project_items ||--o{ purchase_order_receipt_allocations : "stock bump"
+
+    roles {
+        bigint id PK
+        string name UK
+        string description
+    }
+    role_module_access {
+        bigint id PK
+        bigint role_id FK, UK "unique with module"
+        string module UK
+        string level "default none"
+        timestamp created_at
+        timestamp updated_at
+    }
+    users {
+        bigint id PK
+        bigint role_id FK
+        string name
+        string email UK
+        string password
+        boolean is_active
+        timestamp created_at
+        timestamp updated_at
+    }
+    activity_logs {
+        bigint id PK
+        bigint user_id FK
+        string user_name
+        string role_name
+        string action
+        string module
+        string record_label
+        string subject_type
+        bigint subject_id
+        timestamp created_at
+    }
+    number_sequences {
+        bigint id PK
+        string key UK
+        smallint year UK
+        int last_number
+    }
+    procuring_entities {
+        bigint id PK
+        string name
+        string type
+        string address
+        string contact_person
+        string contact_no
+        string email
+    }
+    projects {
+        bigint id PK
+        bigint procuring_entity_id FK
+        bigint created_by FK
+        string title
+        string reference_no
+        string mode_of_procurement
+        decimal amount_awarded
+        date date_awarded
+        smallint delivery_days
+        date delivery_due_date
+        text notes
+    }
+    item_categories {
+        bigint id PK
+        string name UK
+    }
+    items {
+        bigint id PK
+        bigint category_id FK
+        string name
+        string unit
+        smallint default_min_shelf_life_months
+        int box_size "nullable, units per box"
+    }
+    suppliers {
+        bigint id PK
+        string name UK
+        string address
+        string contact_person
+        string contact_no
+        string email
+    }
+    preplists {
+        bigint id PK
+        bigint created_by FK
+        string name
+        string reference_no UK
+        text notes
+        timestamp created_at
+        timestamp updated_at
+    }
+    project_items {
+        bigint id PK
+        int item_no "nullable"
+        bigint project_id FK
+        bigint item_id FK
+        int box_size "nullable"
+        boolean box_size_overridden "default false"
+        int quantity
+        int in_stock "pieces when the item has a box_size"
+        decimal unit_cost
+        decimal awarded_unit_price
+        string fulfillment_status
+    }
+    preplist_items {
+        bigint id PK
+        bigint preplist_id FK, UK "unique with item_id"
+        bigint item_id FK, UK
+        smallint min_shelf_life_months
+    }
+    preplist_item_sources {
+        bigint id PK
+        bigint preplist_item_id FK
+        bigint project_item_id FK
+        int qty
+    }
+    quotations {
+        bigint id PK
+        bigint preplist_id "indexed, no FK constraint"
+        bigint supplier_id FK
+        bigint created_by FK
+        string rfq_number UK
+        json requested_preplist_item_ids "nullable, null = whole prep list"
+        timestamp generated_at
+        timestamp sent_at
+        string document_path
+        string document_name
+        int document_size
+    }
+    quotation_items {
+        bigint id PK
+        bigint quotation_id FK, UK "unique with preplist_item_id"
+        bigint preplist_item_id FK, UK
+        smallint min_remaining_months
+        decimal unit_price
+        int supplier_box_size "nullable"
+        string supplier_unit "nullable"
+        string brand
+        date expiry
+        int available_qty
+        timestamp quoted_at
+    }
+    po_cart_items {
+        bigint id PK
+        bigint user_id FK, UK "unique with quotation_item_id"
+        bigint quotation_item_id FK, UK
+        int qty "default 1"
+        timestamp created_at
+        timestamp updated_at
+    }
+    purchase_orders {
+        bigint id PK
+        bigint quotation_id FK "nullable, null for local POs"
+        string source "quotation or local"
+        bigint supplier_id FK
+        bigint created_by FK
+        string po_number UK
+        string status
+        date issued_on
+        date expected_delivery_on
+        string payment_terms
+        string deliver_to
+        decimal delivery_fee
+        text notes
+        timestamp cancelled_at
+        string cancel_reason
+    }
+    purchase_order_items {
+        bigint id PK
+        bigint purchase_order_id FK
+        bigint quotation_item_id FK, UK "nullable, globally unique"
+        bigint preplist_item_id FK "nullable, set on local lines"
+        bigint item_id FK
+        int qty
+        int box_size "nullable"
+        int cancelled_qty "default 0"
+        decimal unit_price "nullable"
+        smallint min_remaining_months
+    }
+    purchase_order_receipts {
+        bigint id PK
+        bigint purchase_order_item_id FK
+        bigint received_by FK
+        int received_qty
+        string lot_no
+        date expiry_date
+        date received_on
+    }
+    purchase_order_receipt_allocations {
+        bigint id PK
+        bigint purchase_order_receipt_id FK
+        bigint project_item_id FK
+        int qty
+    }
+    purchase_order_item_allocations {
+        bigint id PK
+        bigint purchase_order_item_id FK
+        bigint project_item_id FK
+        int qty
+    }

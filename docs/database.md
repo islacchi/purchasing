@@ -20,7 +20,6 @@ erDiagram
     users ||--o{ purchase_orders : creates
     users ||--o{ purchase_order_receipts : receives
     users ||--o{ po_cart_items : holds
-    quotation_items ||--o{ po_cart_items : "staged in"
     procuring_entities ||--o{ projects : owns
     item_categories ||--o{ items : groups
     items ||--o{ project_items : describes
@@ -28,21 +27,23 @@ erDiagram
     items ||--o{ purchase_order_items : describes
     projects ||--o{ project_items : contains
     preplists ||--o{ preplist_items : consolidates
-    preplists ||--o{ quotations : "RFQ per supplier"
+    preplists ||..o{ quotations : "RFQ per supplier, no FK"
     preplist_items ||--o{ preplist_item_sources : "sourced from"
     project_items ||--o{ preplist_item_sources : feeds
     suppliers ||--o{ quotations : receives
     suppliers ||--o{ purchase_orders : supplies
     quotations ||--o{ quotation_items : lists
     preplist_items ||--o{ quotation_items : asked
-    quotations ||--o{ purchase_orders : awards
+    quotation_items ||--o{ po_cart_items : "staged in"
+    quotations |o--o{ purchase_orders : awards
     purchase_orders ||--o{ purchase_order_items : lines
-    quotation_items ||--o{ purchase_order_items : priced_by
+    quotation_items |o--o{ purchase_order_items : priced_by
+    preplist_items |o--o{ purchase_order_items : "ordered as"
     purchase_order_items ||--o{ purchase_order_receipts : received_as
-    purchase_order_receipts ||--o{ purchase_order_receipt_allocations : splits
     purchase_order_items ||--o{ purchase_order_item_allocations : split_to
     project_items ||--o{ purchase_order_item_allocations : fulfils
-    project_items ||--o{ purchase_order_receipt_allocations : fulfils
+    purchase_order_receipts ||--o{ purchase_order_receipt_allocations : delegated_to
+    project_items ||--o{ purchase_order_receipt_allocations : "stock bump"
 
     roles {
         bigint id PK
@@ -51,9 +52,11 @@ erDiagram
     }
     role_module_access {
         bigint id PK
-        bigint role_id FK
-        string module
-        string level "none | view | manage"
+        bigint role_id FK, UK "unique with module"
+        string module UK
+        string level "default none"
+        timestamp created_at
+        timestamp updated_at
     }
     users {
         bigint id PK
@@ -62,6 +65,8 @@ erDiagram
         string email UK
         string password
         boolean is_active
+        timestamp created_at
+        timestamp updated_at
     }
     activity_logs {
         bigint id PK
@@ -134,18 +139,21 @@ erDiagram
     }
     project_items {
         bigint id PK
+        int item_no "nullable"
         bigint project_id FK
         bigint item_id FK
+        int box_size "nullable"
+        boolean box_size_overridden "default false"
         int quantity
-        int in_stock
+        int in_stock "pieces when the item has a box_size"
         decimal unit_cost
         decimal awarded_unit_price
         string fulfillment_status
     }
     preplist_items {
         bigint id PK
-        bigint preplist_id FK
-        bigint item_id FK
+        bigint preplist_id FK, UK "unique with item_id"
+        bigint item_id FK, UK
         smallint min_shelf_life_months
     }
     preplist_item_sources {
@@ -156,10 +164,11 @@ erDiagram
     }
     quotations {
         bigint id PK
-        bigint preplist_id FK
+        bigint preplist_id "indexed, no FK constraint"
         bigint supplier_id FK
         bigint created_by FK
         string rfq_number UK
+        json requested_preplist_item_ids "nullable, null = whole prep list"
         timestamp generated_at
         timestamp sent_at
         string document_path
@@ -168,8 +177,8 @@ erDiagram
     }
     quotation_items {
         bigint id PK
-        bigint quotation_id FK
-        bigint preplist_item_id FK
+        bigint quotation_id FK, UK "unique with preplist_item_id"
+        bigint preplist_item_id FK, UK
         smallint min_remaining_months
         decimal unit_price
         int supplier_box_size "nullable"
@@ -179,9 +188,18 @@ erDiagram
         int available_qty
         timestamp quoted_at
     }
+    po_cart_items {
+        bigint id PK
+        bigint user_id FK, UK "unique with quotation_item_id"
+        bigint quotation_item_id FK, UK
+        int qty "default 1"
+        timestamp created_at
+        timestamp updated_at
+    }
     purchase_orders {
         bigint id PK
-        bigint quotation_id FK
+        bigint quotation_id FK "nullable, null for local POs"
+        string source "quotation or local"
         bigint supplier_id FK
         bigint created_by FK
         string po_number UK
@@ -198,18 +216,14 @@ erDiagram
     purchase_order_items {
         bigint id PK
         bigint purchase_order_id FK
-        bigint quotation_item_id FK
+        bigint quotation_item_id FK, UK "nullable, globally unique"
+        bigint preplist_item_id FK "nullable, set on local lines"
         bigint item_id FK
         int qty
-        decimal unit_price
-        int box_size "nullable, supplier pack"
+        int box_size "nullable"
+        int cancelled_qty "default 0"
+        decimal unit_price "nullable"
         smallint min_remaining_months
-    }
-    po_cart_items {
-        bigint id PK
-        bigint user_id FK
-        bigint quotation_item_id FK
-        int qty
     }
     purchase_order_receipts {
         bigint id PK

@@ -69,16 +69,6 @@ Everything is split by section. Start with the overview or jump straight in:
 | **Testing** | [docs/testing.md](docs/testing.md) | PHP and JS suites |
 | **Limitations** | [docs/known-limitations.md](docs/known-limitations.md) | Accepted trade-offs |
 
-### Standalone documents
-
-- [docs/RUNBOOK.md](docs/RUNBOOK.md) - running, rescuing and replacing the
-  server; backup drills. Start here in an incident.
-- [docs/Teaching-Guide-Purchasing-System.md](docs/Teaching-Guide-Purchasing-System.md) -
-  plain-language training for office staff.
-- [docs/superpowers/](docs/superpowers/) - design specs and implementation
-  plans for larger UI changes.
-- [docs/mockups/](docs/mockups/) - static visual mockups.
-
 ## License
 
 The Laravel framework is open-sourced under the [MIT license](https://opensource.org/licenses/MIT).
