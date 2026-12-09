@@ -1183,6 +1183,73 @@ class PurchaseOrderTest extends TestCase
         $this->assertSame(7, $projectItem->remainingQuantity()); // 320 pieces = 7 of our boxes open
     }
 
+    public function test_direct_po_of_a_boxless_item_with_a_supplier_box_orders_their_boxes(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity);
+        // No item pack at all: the requirement is 200 plain pieces.
+        $item = $this->item(['name' => 'BoxlessDirectItem']);
+        $projectItem = $this->projectItem($project, $item, ['quantity' => 200]);
+
+        $preplist = $this->compile($user, [
+            'name' => 'Boxless direct batch',
+            'sources' => [$projectItem->id],
+            'shelf_life' => [$projectItem->id => 0],
+        ]);
+
+        $supplier = Supplier::firstOrCreate(['name' => 'Triple Tact']);
+        $preplistItem = PreplistItem::query()->firstOrFail();
+
+        $quotation = Quotation::create([
+            'preplist_id' => $preplist->id,
+            'supplier_id' => $supplier->id,
+            'created_by' => $user->id,
+            'rfq_number' => sprintf('RFQ-%d-%04d', (int) now()->year, ++self::$rfqSequence),
+            'generated_at' => now(),
+        ]);
+
+        $quotationItem = QuotationItem::create([
+            'quotation_id' => $quotation->id,
+            'preplist_item_id' => $preplistItem->id,
+            'unit_price' => 100.00,
+            'supplier_box_size' => 100,
+            'quoted_at' => now(),
+        ]);
+
+        $payload = fn (string $qty) => [
+            'quotation_id' => $quotation->id,
+            'items' => [
+                $quotationItem->id => [
+                    'quotation_item_id' => (string) $quotationItem->id,
+                    'included' => '1',
+                    'qty' => $qty,
+                    'min_remaining_months' => '0',
+                ],
+            ],
+        ];
+
+        // The line is priced per supplier box: 200 pieces is not a valid
+        // quantity (it would total ₱20,000 for a ₱200 requirement).
+        $this->actingAs($user)
+            ->post(route('purchase-order.store'), $payload('200'))
+            ->assertSessionHasErrors('items');
+
+        $this->assertDatabaseCount('purchase_orders', 0);
+
+        // 2 of their boxes cover the 200 pieces at ₱100 each.
+        $this->actingAs($user)
+            ->post(route('purchase-order.store'), $payload('2'))
+            ->assertStatus(200);
+
+        $line = PurchaseOrderItem::query()->firstOrFail();
+        $this->assertSame(2, (int) $line->qty);
+        $this->assertSame(100, (int) $line->box_size);
+        $this->assertSame(200, $line->orderedPieces());
+        $this->assertEqualsWithDelta(200.00, $line->extendedTotal(), 0.01);
+        $this->assertSame(200, (int) $line->allocations()->sum('qty'));
+    }
+
     public function test_receive_toggle_rejects_stale_expected_state(): void
     {
         $user = $this->admin();

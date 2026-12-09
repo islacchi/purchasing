@@ -4,7 +4,6 @@ namespace App\Support;
 
 use App\Models\PurchaseOrderItem;
 use App\Models\PurchaseOrderReceipt;
-use App\Support\BoxQuantity;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -23,13 +22,13 @@ final class PurchaseReceipts
      *                              ordered quantity (box-driven purchases can cover
      *                              a full box beyond the outstanding need).
      * @param  array<int, int>|null  $delegations  Project item id => quantity
-     *                              assigned by the user. When omitted the
-     *                              receipt keeps the historical proportional
-     *                              split across the line's allocations.
+     *                                             assigned by the user. When omitted the
+     *                                             receipt keeps the historical proportional
+     *                                             split across the line's allocations.
      */
     public static function finalize(PurchaseOrderItem $line, int $userId, int $qty, bool $allowOverage = false, ?array $delegations = null): void
     {
-        $remaining = $line->trackedInPieces() ? $line->remainingPieces() : $line->remainingQty();
+        $remaining = $line->countsInPieces() ? $line->remainingPieces() : $line->remainingQty();
 
         if ($qty < 1) {
             throw new InvalidArgumentException('Receipt quantity must be at least 1 for this line.');
@@ -82,7 +81,7 @@ final class PurchaseReceipts
         $line->loadMissing('item', 'allocations.projectItem.item', 'allocations.projectItem.project', 'receipts.allocations');
 
         $delegated = self::delegatedByProjectItem($line);
-        $tracked = $line->trackedInPieces();
+        $tracked = $line->countsInPieces();
         $unit = $tracked ? 'pcs' : ($line->item?->unit ?? 'units');
 
         return $line->allocations
@@ -171,7 +170,7 @@ final class PurchaseReceipts
         $line->loadMissing('allocations.projectItem.item');
 
         $allocations = $line->allocations->keyBy('project_item_id');
-        $tracked = $line->trackedInPieces();
+        $tracked = $line->countsInPieces();
 
         foreach ($delegations as $projectItemId => $qty) {
             $qty = (int) $qty;
@@ -228,15 +227,20 @@ final class PurchaseReceipts
             return;
         }
 
-        $tracked = $line->trackedInPieces();
+        $tracked = $line->countsInPieces();
         $ordered = $tracked ? $line->orderedPieces() : (int) $line->qty;
 
         if ($ordered <= 0) {
             return;
         }
 
-        $newTotal = min($ordered, (int) $line->receipts()->sum('received_qty'));
-        $oldTotal = max(0, $newTotal - $qty);
+        // The receipt is already stored by the time this runs, so the total
+        // before it is the stored sum minus this receipt. Clamping that
+        // (rather than the new total) keeps an overage receipt from
+        // re-crediting pieces that earlier receipts already delivered.
+        $receivedTotal = (int) $line->receipts()->sum('received_qty');
+        $newTotal = min($ordered, $receivedTotal);
+        $oldTotal = min($ordered, max(0, $receivedTotal - $qty));
 
         $denominator = (int) $allocations->sum('qty');
         $denominator = $denominator > 0 ? $denominator : $ordered;
@@ -252,8 +256,9 @@ final class PurchaseReceipts
                 continue;
             }
 
-            // Tracked lines count in pieces already; legacy lines count in
-            // requirement boxes and must be converted for boxed items.
+            // Piece-based lines count in receipt units already; the others
+            // are counted in whole requirement boxes and must be converted
+            // for boxed items.
             $deltaPieces = $tracked
                 ? $delta
                 : BoxQuantity::toPieces($delta, $projectItem->boxSize());
@@ -299,6 +304,22 @@ final class PurchaseReceipts
             $share = max(0, min($allocQty, $share));
             $shares[$index] = $share;
             $assigned += $share;
+        }
+
+        // The clamp above can strand a few units when the last allocation is
+        // already full. Hand them to any allocation that still has room so
+        // the split always adds up to what was actually received.
+        $leftover = $receivedTotal - $assigned;
+
+        foreach ($allocations as $index => $allocation) {
+            if ($leftover <= 0) {
+                break;
+            }
+
+            $room = (int) $allocation->qty - $shares[$index];
+            $add = min($room, $leftover);
+            $shares[$index] += $add;
+            $leftover -= $add;
         }
 
         return $shares;

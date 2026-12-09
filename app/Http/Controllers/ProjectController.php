@@ -468,10 +468,10 @@ class ProjectController extends Controller
      * stock is counted in base pieces; the row's in_stock input is in the
      * requirement unit, so convert before comparing.
      */
-    private function fulfillmentStatusFor(array $row, ?int $boxSize = null): string
+    private function fulfillmentStatusFor(array $row, ?int $boxSize = null, ?int $stockPieces = null): string
     {
         $required = BoxQuantity::toPieces((int) ($row['quantity'] ?? 0), $boxSize);
-        $inStock = BoxQuantity::toPieces((int) ($row['in_stock'] ?? 0), $boxSize);
+        $inStock = $stockPieces ?? BoxQuantity::toPieces((int) ($row['in_stock'] ?? 0), $boxSize);
 
         return match (true) {
             $required > 0 && $inStock >= $required => 'fulfilled',
@@ -693,15 +693,17 @@ class ProjectController extends Controller
                     continue; // Locked line — keep the stored values untouched.
                 }
 
+                $stockPieces = $this->stockPiecesForInput($row, $boxSize, $match);
+
                 $match->update([
                     'item_no' => $index + 1,
                     'box_size' => $boxSize,
                     'box_size_overridden' => true,
                     'quantity' => (int) $row['quantity'],
-                    'in_stock' => $this->inStockFromInput($row, $boxSize),
+                    'in_stock' => $stockPieces,
                     'unit_cost' => $row['unit_cost'],
                     'awarded_unit_price' => $row['quoted_price'] ?? null,
-                    'fulfillment_status' => $this->fulfillmentStatusFor($row, $boxSize),
+                    'fulfillment_status' => $this->fulfillmentStatusFor($row, $boxSize, $stockPieces),
                 ]);
 
                 continue;
@@ -711,6 +713,8 @@ class ProjectController extends Controller
                 continue;
             }
 
+            $stockPieces = $this->stockPiecesForInput($row, $boxSize);
+
             ProjectItem::query()->create([
                 'project_id' => $project->id,
                 'item_id' => $resolved->id,
@@ -718,10 +722,10 @@ class ProjectController extends Controller
                 'box_size' => $boxSize,
                 'box_size_overridden' => true,
                 'quantity' => (int) $row['quantity'],
-                'in_stock' => $this->inStockFromInput($row, $boxSize),
+                'in_stock' => $stockPieces,
                 'unit_cost' => $row['unit_cost'],
                 'awarded_unit_price' => $row['quoted_price'] ?? null,
-                'fulfillment_status' => $this->fulfillmentStatusFor($row, $boxSize),
+                'fulfillment_status' => $this->fulfillmentStatusFor($row, $boxSize, $stockPieces),
             ]);
         }
 
@@ -765,13 +769,22 @@ class ProjectController extends Controller
     }
 
     /**
-     * The in_stock value the user typed, in the requirement unit: boxes for a
-     * boxed item. For storage it converts to base pieces — a row input of
-     * 50 for a 100-box requirement stores 5,000 pieces, so the quantity to
-     * procure is reduced by the stock actually on hand.
+     * The in_stock value to store, in base pieces, from a project row.
+     *
+     * The form shows stock in the requirement unit (boxes for boxed items),
+     * rounded up to whole boxes. An untouched field therefore must not be
+     * read back as a full box: 150 pieces on a 100-pack displays as "2", and
+     * saving that 2 would silently store 200. When the typed number is still
+     * the displayed value, the exact stored pieces are kept instead.
      */
-    private function inStockFromInput(array $row, ?int $boxSize = null): int
+    private function stockPiecesForInput(array $row, ?int $boxSize = null, ?ProjectItem $existing = null): int
     {
-        return BoxQuantity::toPieces((int) ($row['in_stock'] ?? 0), $boxSize);
+        $typed = (int) ($row['in_stock'] ?? 0);
+
+        if ($existing !== null && $typed === BoxQuantity::toBoxes((int) $existing->in_stock, $existing->boxSize())) {
+            return (int) $existing->in_stock;
+        }
+
+        return BoxQuantity::toPieces($typed, $boxSize);
     }
 }
