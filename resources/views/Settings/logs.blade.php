@@ -46,8 +46,12 @@
                 .no-print * {
                     display: none !important;
                 }
-                body {
+                html, body {
+                    height: auto !important;
+                    overflow: visible !important;
                     background: white !important;
+                    -webkit-print-color-adjust: exact;
+                    print-color-adjust: exact;
                 }
                 #sidebar,
                 header,
@@ -55,19 +59,48 @@
                 .z-50 {
                     display: none !important;
                 }
+                /* Release the screen-height scroll containers so the whole
+                   table prints instead of just the visible viewport. */
                 #mainContent {
                     margin-left: 0 !important;
                     width: 100% !important;
+                    height: auto !important;
                     padding: 0 !important;
+                    overflow: visible !important;
+                }
+                main {
+                    height: auto !important;
+                    max-height: none !important;
+                    overflow: visible !important;
+                    padding: 0 !important;
+                }
+                .h-screen {
+                    height: auto !important;
+                }
+                .overflow-hidden,
+                .overflow-auto,
+                .overflow-y-auto {
+                    overflow: visible !important;
                 }
                 .bg-gray-100 {
                     background: white !important;
                 }
                 table {
+                    width: 100% !important;
                     border-collapse: collapse !important;
+                }
+                thead {
+                    position: static !important;
+                    background: #f3f4f6 !important;
+                }
+                thead th {
+                    color: #111827 !important;
                 }
                 th, td {
                     border: 1px solid #ccc !important;
+                }
+                tr {
+                    page-break-inside: avoid;
                 }
             }
         </style>
@@ -83,7 +116,7 @@
         @endif
 
         {{-- Search and filter bar — same pattern as the other modules --}}
-        <div class="mb-4 flex shrink-0 flex-wrap items-center gap-3">
+        <div class="no-print mb-4 flex shrink-0 flex-wrap items-center gap-3">
             <form method="GET" action="{{ route('settings.logs') }}" class="flex w-full max-w-xl items-center gap-2">
                 <input type="hidden" name="action" value="{{ $filterAction ?? 'all' }}">
                 <input type="hidden" name="module" value="{{ $filterModule ?? 'all' }}">
