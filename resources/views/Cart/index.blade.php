@@ -120,7 +120,7 @@
                                                         $boxSize = (int) $line['supplierBox'];
                                                         $boxes = (int) ($line['qty'] ?? 0);
                                                         $covered = $boxes * $boxSize;
-                                                        $packMsg = 'Supplier quotes in boxes of '.$boxSize.' — you are buying '.$boxes.' box'.($boxes === 1 ? '' : 'es').' ('.$covered.' '.$line['unit'].')';
+                                                        $packMsg = 'Supplier quotes in boxes of '.$boxSize.' — you are buying '.$boxes.' box'.($boxes === 1 ? '' : 'es').' ('.$covered.' pcs)';
                                                     @endphp
                                                     <p id="packMsg-{{ $line['cartItem']->id }}" class="mt-1 text-[10px] leading-snug text-amber-800">{{ $packMsg }}</p>
                                                 @endif
@@ -150,7 +150,6 @@
                                                        data-unit-price="{{ $line['unit_price'] }}"
                                                        data-supplier-id="{{ $group['supplier']->id ?? '' }}"
                                                        data-supplier-box="{{ $line['supplierBox'] ?: '' }}"
-                                                       data-item-unit="{{ $line['unit'] }}"
                                                        value="{{ $line['qty'] }}"
                                                        form="checkoutForm">
                                             </td>
@@ -439,7 +438,7 @@
                         packMsg.textContent = '';
                     } else {
                         var covered = qty * boxSize;
-                        packMsg.textContent = 'Supplier quotes in boxes of ' + boxSize + ' — you are buying ' + qty + (qty === 1 ? ' box' : ' boxes') + ' (' + covered + ' ' + (input.getAttribute('data-item-unit') || 'units') + ')';
+                        packMsg.textContent = 'Supplier quotes in boxes of ' + boxSize + ' — you are buying ' + qty + (qty === 1 ? ' box' : ' boxes') + ' (' + covered + ' pcs)';
                     }
                 }
                 grand += qty * price;
