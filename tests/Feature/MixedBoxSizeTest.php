@@ -303,6 +303,38 @@ class MixedBoxSizeTest extends TestCase
             ->assertSee('Mixed source packs · 13 boxes needed');
     }
 
+    public function test_comparison_labels_the_normalised_price_per_piece(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $item = $this->item(); // catalog unit: Box
+        $supplier = Supplier::create(['name' => 'Small Box Supplier']);
+
+        $source = $this->projectItem($this->project($user, $entity), $item, ['quantity' => 5]);
+
+        $preplist = $this->compile($user, [$source]);
+        $line = $this->line();
+        $quotation = $this->quotation($user, $preplist, $supplier);
+
+        QuotationItem::create([
+            'quotation_id' => $quotation->id,
+            'preplist_item_id' => $line->id,
+            'unit_price' => 105.00,
+            'supplier_box_size' => 5,
+            'quoted_at' => now(),
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('quotation.show-preplist', ['preplist' => $preplist->id]))
+            ->assertOk()
+            // 105 per box of 5 = 21 per piece: the normalised price is
+            // labelled pc, not the item's catalog unit (Box).
+            ->assertSee('21.00')
+            ->assertSee('/ pc')
+            ->assertSee('Lowest per-pc price')
+            ->assertSee('box of 5');
+    }
+
     public function test_cart_orders_enough_supplier_boxes_to_cover_mixed_pieces(): void
     {
         $user = $this->admin();
@@ -337,7 +369,7 @@ class MixedBoxSizeTest extends TestCase
             ->post(route('po-cart.add'), ['quotation_item_id' => $quotationItem->id])
             ->assertSessionHasNoErrors();
 
-        $this->assertSame(650, (int) PoCartItem::query()->firstOrFail()->qty);
+        $this->assertSame(13, (int) PoCartItem::query()->firstOrFail()->qty);
 
         $this->actingAs($user)
             ->get(route('po-cart'))

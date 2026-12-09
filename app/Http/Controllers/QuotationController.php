@@ -332,6 +332,12 @@ class QuotationController extends Controller
                 'preplist_item' => $preplistItem,
                 'name' => $preplistItem->item?->name ?? 'Item',
                 'unit' => $preplistItem->displayUnit(),
+                // The saving is computed from normalised prices: per base
+                // piece whenever a pack applies, otherwise in the item unit.
+                'price_unit' => $winner !== null
+                    && ($winner['quote']['supplier_box_size'] ?? $winner['quote']['item_box_size'] ?? null)
+                        ? 'pc'
+                        : $preplistItem->displayUnit(),
                 'requested' => $preplistItem->displayQuantity(),
                 'requested_pieces' => $preplistItem->remainingPieces(),
                 'mixed_box_sizes' => $preplistItem->hasMixedBoxSizes(),

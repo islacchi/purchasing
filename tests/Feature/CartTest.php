@@ -746,7 +746,7 @@ class CartTest extends TestCase
         $this->assertDatabaseCount('po_cart_items', 1);
     }
 
-    public function test_cart_shows_the_effective_price_when_the_supplier_quotes_a_box_for_a_boxless_item(): void
+    public function test_cart_shows_the_supplier_box_price_when_the_supplier_quotes_a_box_for_a_boxless_item(): void
     {
         $user = $this->admin();
         $entity = $this->entity();
@@ -779,18 +779,72 @@ class CartTest extends TestCase
             ->post(route('po-cart.add'), ['quotation_item_id' => QuotationItem::firstOrFail()->id])
             ->assertSessionHasNoErrors();
 
-        // 231 / 50 = 4.62 per unit — the cart displays and totals from it.
+        // The cart holds whole supplier boxes: 100 pieces need 2 boxes of
+        // 50, priced at the supplier's ₱231 per box (₱4.62 per piece).
         $response = $this->actingAs($user)->get(route('po-cart'));
         $line = collect($response->viewData('grouped'))
             ->flatMap(fn ($group) => $group['items'])
             ->first();
 
-        $this->assertEqualsWithDelta(4.62, $line['unit_price'], 0.01);
+        $this->assertEqualsWithDelta(231.00, $line['unit_price'], 0.01);
+        $this->assertEqualsWithDelta(4.62, $line['effective_price'], 0.01);
         $this->assertEqualsWithDelta(462.00, $line['line_total'], 0.01);
 
-        // The pack message explains the boxes needed for the current qty.
+        // The pack message restates what the box quantity buys.
         $this->assertStringContainsString('Supplier quotes in boxes of 50', $response->getContent());
-        $this->assertStringContainsString('you will be buying 2 boxes (100 tablets)', $response->getContent());
+        $this->assertStringContainsString('you are buying 2 boxes (100', $response->getContent());
+    }
+
+    public function test_cart_orders_whole_supplier_boxes_and_totals_the_actual_cost(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $supplier = Supplier::create(['name' => 'Box of 33 Supplier']);
+
+        $project = $this->project($user, $entity);
+        $item = $this->item(['name' => 'TabletPack33']);
+        $projectItem = $this->projectItem($project, $item, ['quantity' => 200]);
+
+        $preplist = $this->compile($user, [
+            'name' => 'Box 33 batch',
+            'sources' => [$projectItem->id],
+            'shelf_life' => [$projectItem->id => 0],
+        ]);
+
+        $quotation = $this->createQuotation($user, $preplist, $supplier);
+        $preplistItem = PreplistItem::query()->firstOrFail();
+
+        QuotationItem::create([
+            'quotation_id' => $quotation->id,
+            'preplist_item_id' => $preplistItem->id,
+            'unit_price' => 165.00, // ₱5.00 per tablet
+            'supplier_box_size' => 33,
+            'quoted_at' => now(),
+        ]);
+
+        $this->actingAs($user)
+            ->post(route('po-cart.add'), ['quotation_item_id' => QuotationItem::firstOrFail()->id])
+            ->assertSessionHasNoErrors();
+
+        // 200 tablets need 7 boxes of 33 (231 tablets): the cart holds boxes.
+        $cartItem = PoCartItem::firstOrFail();
+        $this->assertSame(7, (int) $cartItem->qty);
+
+        $response = $this->actingAs($user)->get(route('po-cart'));
+        $line = collect($response->viewData('grouped'))
+            ->flatMap(fn ($group) => $group['items'])
+            ->first();
+
+        // The total is the real cost of those boxes, not 200 × per-tablet.
+        $this->assertEqualsWithDelta(1_155.00, $line['line_total'], 0.01); // 7 × 165
+
+        $this->actingAs($user)->post(route('po-cart.checkout'))->assertOk();
+
+        $poLine = PurchaseOrderItem::query()->firstOrFail();
+        $this->assertSame(7, (int) $poLine->qty);
+        $this->assertSame(33, (int) $poLine->box_size);
+        $this->assertSame(231, $poLine->orderedPieces());
+        $this->assertEqualsWithDelta(1_155.00, $poLine->extendedTotal(), 0.01);
     }
 
     public function test_checkout_creates_the_po_in_the_supplier_units_when_the_quote_is_per_box(): void
@@ -823,10 +877,10 @@ class CartTest extends TestCase
         $this->actingAs($user)
             ->post(route('po-cart.add'), ['quotation_item_id' => QuotationItem::firstOrFail()->id]);
 
-        // The cart buys the requirement (200 pcs) at the effective price
-        // (₱1.00/unit against the ₱100-per-box quotation).
+        // The cart holds whole supplier boxes: 200 pieces = 2 boxes of 100,
+        // at the supplier's ₱100 per box.
         $cartItem = PoCartItem::firstOrFail();
-        $this->assertSame(200, (int) $cartItem->qty);
+        $this->assertSame(2, (int) $cartItem->qty);
 
         $response = $this->actingAs($user)->post(route('po-cart.checkout'));
         $response->assertOk();
@@ -834,8 +888,8 @@ class CartTest extends TestCase
         $line = PurchaseOrderItem::where('quotation_item_id', $quotation->items()->first()->id)->firstOrFail();
 
         // The generated PO is in the supplier's units: 2 boxes at ₱100
-        // each — matching the cart total of ₱200. The supplier pack is
-        // snapshotted on the line so receipts reconcile in base pieces.
+        // each. The supplier pack is snapshotted on the line so receipts
+        // reconcile in base pieces.
         $this->assertSame(2, (int) $line->qty);
         $this->assertSame('100.00', (string) $line->unit_price);
         $this->assertSame(100, (int) $line->box_size);

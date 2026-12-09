@@ -293,6 +293,9 @@
                                     $quotedPrice = $quotedSupplierBox > 0 && $quotedItem?->unit_price !== null
                                         ? (float) $quotedItem->unit_price / $quotedSupplierBox
                                         : ($quotedItem?->unit_price !== null ? (float) $quotedItem->unit_price : null);
+                                    // The divided price is per base piece; otherwise
+                                    // it is quoted in the item's own unit.
+                                    $quotedUnit = $quotedSupplierBox > 0 ? 'pc' : $item['unit'];
                                     $quotedQuantity = $quotedItem?->supplier_box_size
                                         ? (int) ceil(($item['requested_pieces'] ?? $item['requested']) / $quotedItem->supplier_box_size)
                                         : $item['requested'];
@@ -333,7 +336,7 @@
                                     </td>
                                     <td class="whitespace-nowrap px-4 py-2.5 text-center align-top">
                                         @if ($isQuoted)
-                                            <span class="text-xs font-bold text-gray-900">{{ $peso($quotedPrice) }} / {{ $item['unit'] }}</span>
+                                            <span class="text-xs font-bold text-gray-900">{{ $peso($quotedPrice) }} / {{ $quotedUnit }}</span>
                                             <span class="block text-[9px] font-medium text-gray-500">{{ $peso($quotedTotal) }} subtotal</span>
                                         @else
                                             <span class="text-xs text-gray-400">—</span>

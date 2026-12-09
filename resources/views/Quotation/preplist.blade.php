@@ -276,7 +276,7 @@
                                         </div>
                                         @if (! is_null($suggestion['saving_per_piece']) && $suggestion['saving_per_piece'] > 0.0001)
                                             <p class="mt-1 text-[10px] font-medium text-green-700">
-                                                Saves {{ $suggestion['saving_per_piece'] >= 0.01 ? $peso($suggestion['saving_per_piece']) : '< ₱ 0.01' }} / {{ $unit }} vs next best
+                                                Saves {{ $suggestion['saving_per_piece'] >= 0.01 ? $peso($suggestion['saving_per_piece']) : '< ₱ 0.01' }} / {{ $suggestion['price_unit'] }} vs next best
                                             </p>
                                         @endif
                                     @else
@@ -307,6 +307,9 @@
                                         $supplierBox = $line['supplier_box_size'] ?? null;
                                         $packBox = $supplierBox ?? ($line['item_box_size'] ?? null);
                                         $packLabel = $packBox ? 'box of '.$packBox : 'unit';
+                                        // effective_unit_price is per base piece
+                                        // whenever a pack applies.
+                                        $effectiveUnit = $packBox ? 'pc' : $unit;
                                         $boxMismatch = $hasPrice
                                             && $supplierBox !== null
                                             && $line['item_box_size'] !== null
@@ -337,7 +340,7 @@
                                                     <div>
                                                         <p class="text-[15px] font-bold {{ $lineIsBestPrice ? 'text-green-800' : 'text-gray-900' }}">
                                                             {{ $peso($line['effective_unit_price']) }}
-                                                            <span class="text-[10px] font-semibold {{ $lineIsBestPrice ? 'text-green-700/70' : 'text-gray-400' }}">/ {{ $unit }}</span>
+                                                            <span class="text-[10px] font-semibold {{ $lineIsBestPrice ? 'text-green-700/70' : 'text-gray-400' }}">/ {{ $effectiveUnit }}</span>
                                                         </p>
                                                         <p class="mt-0.5 text-[10px] text-gray-500">
                                                             {{ $peso($line['unit_price']) }} <span class="text-gray-400">/ {{ $packLabel }}</span>
@@ -379,10 +382,10 @@
                                                 <div class="mt-1 flex items-center justify-between gap-2">
                                                     <div class="min-w-0">
                                                         @if ($lineIsBestPrice)
-                                                            <p class="text-[10px] font-semibold text-green-700">Lowest per-{{ $unit }} price</p>
+                                                            <p class="text-[10px] font-semibold text-green-700">Lowest per-{{ $effectiveUnit }} price</p>
                                                         @elseif ($linePremium > 0.004)
                                                             <p class="text-[10px] font-semibold {{ $linePremiumPct > 10 ? 'text-red-600' : 'text-amber-700' }}">
-                                                                +{{ $peso($linePremium) }} / {{ $unit }} (+{{ number_format($linePremiumPct, 1) }}%)
+                                                                +{{ $peso($linePremium) }} / {{ $effectiveUnit }} (+{{ number_format($linePremiumPct, 1) }}%)
                                                             </p>
                                                         @else
                                                             <p class="text-[10px] font-semibold text-gray-400">Matches the best price</p>
