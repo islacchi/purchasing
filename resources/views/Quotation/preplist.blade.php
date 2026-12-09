@@ -256,7 +256,7 @@
                                 $itemHighlight = $highlights[$preplistItem->id] ?? ['best_price' => null, 'best_expiry' => null];
                                 $remainingPieces = $preplistItem->remainingPieces();
                             @endphp
-                            <tr id="item-{{ $preplistItem->id }}" class="group">
+                            <tr id="item-{{ $preplistItem->id }}" class="group" data-item-row>
                                 <th scope="row" class="sticky left-0 z-10 w-[292px] min-w-[292px] border-b border-r border-gray-100 bg-white px-5 py-4 text-left align-top group-hover:bg-gray-50">
                                     <p class="text-sm font-semibold leading-snug text-gray-900">{{ $itemName }}</p>
                                     <p class="mt-1 text-[11px] text-gray-500">
@@ -324,7 +324,7 @@
                                             </div>
                                         </td>
                                     @elseif (! $hasPrice)
-                                        <td class="border-b border-gray-100 bg-white px-4 py-4 align-top group-hover:bg-gray-50">
+                                        <td data-gap class="border-b border-gray-100 bg-white px-4 py-4 align-top group-hover:bg-gray-50">
                                             <div class="flex min-h-[116px] flex-col items-start justify-center">
                                                 <p class="text-lg font-light text-gray-300">—</p>
                                                 <p class="mt-1 text-[10px] font-medium text-gray-400" title="Awaiting this supplier's price">No price</p>
@@ -528,13 +528,14 @@
                         </svg>
                         {{ $unpricedSupplierLines }} supplier line{{ $unpricedSupplierLines === 1 ? '' : 's' }} still unpriced
                     </span>
-                    <a href="#awaiting-prices" data-review-awaiting
-                       class="inline-flex items-center gap-1.5 rounded-lg bg-[#0e5266] px-3 py-1.5 text-[10px] font-semibold text-white transition-colors hover:bg-[#0c4757]">
-                        Review awaiting prices
+                    <button type="button" data-gaps-toggle aria-pressed="false"
+                            class="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white/80 px-3 py-1.5 text-[10px] font-semibold text-amber-800 transition-colors hover:bg-amber-50"
+                            title="Hide items that already have a price from every supplier">
                         <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.5 12h15m0 0-6-6m6 6-6 6"/>
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3.75 4.5h16.5M6 9.75h12M9.75 15h4.5M12 20.25h.008"/>
                         </svg>
-                    </a>
+                        <span data-gaps-label>Show gaps only</span>
+                    </button>
                 @elseif ($totalTrackedLines > 0)
                     <span class="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 text-[10px] font-semibold text-green-700 ring-1 ring-green-200">
                         <span class="h-1.5 w-1.5 rounded-full bg-green-600"></span>
@@ -545,6 +546,20 @@
                     <span class="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200">
                         {{ $unpricedItemCount }} item{{ $unpricedItemCount === 1 ? '' : 's' }} without a priced quote
                     </span>
+                @endif
+                @if ($basketItemCount > 0)
+                    <form method="POST" action="{{ route('po-cart.bulk-add') }}">
+                        @csrf
+                        <input type="hidden" name="preplist_id" value="{{ $preplist->id }}">
+                        <button type="submit"
+                                class="inline-flex items-center gap-1.5 rounded-lg bg-[#0e5266] px-3 py-1.5 text-[10px] font-semibold text-white transition-colors hover:bg-[#0c4757]"
+                                title="Add every item at its suggested supplier to the PO cart, skipping what is already in the cart, on a PO, or covered by stock">
+                            <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M2.25 3h2.25l.6 3M6.75 13.5h10.5l4.5-9H4.8m1.95 9a2.25 2.25 0 1 0 4.5 0m-4.5 0h4.5m6 0a2.25 2.25 0 1 0 4.5 0"/>
+                            </svg>
+                            Add suggested basket
+                        </button>
+                    </form>
                 @endif
             </div>
         </section>
@@ -769,6 +784,7 @@
     </div>
 
     <style>
+        [data-gaps-toggle][aria-pressed="true"] { background-color: #fef3c7; border-color: #f59e0b; }
         .print-sheet { display: none; }
         @media print {
             /* Officio (8.5 x 13 in), landscape */
@@ -791,19 +807,38 @@
     </script>
     <script>
         (function () {
-            var link = document.querySelector('[data-review-awaiting]');
-            var panel = document.getElementById('awaiting-prices');
-            if (!link || !panel) {
+            var toggle = document.querySelector('[data-gaps-toggle]');
+            if (!toggle) {
                 return;
             }
 
-            link.addEventListener('click', function (event) {
-                event.preventDefault();
-                panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                panel.classList.add('ring-2', 'ring-amber-300');
-                window.setTimeout(function () {
-                    panel.classList.remove('ring-2', 'ring-amber-300');
-                }, 1800);
+            var label = toggle.querySelector('[data-gaps-label]');
+            var rows = document.querySelectorAll('tbody tr[data-item-row]');
+            var gapCells = document.querySelectorAll('[data-gap]');
+            var gapRowCount = Array.prototype.filter.call(rows, function (row) {
+                return !!row.querySelector('[data-gap]');
+            }).length;
+            var active = false;
+
+            function apply() {
+                Array.prototype.forEach.call(rows, function (row) {
+                    row.classList.toggle('hidden', active && !row.querySelector('[data-gap]'));
+                });
+                Array.prototype.forEach.call(gapCells, function (cell) {
+                    cell.style.outline = active ? '2px solid #fcd34d' : '';
+                    cell.style.outlineOffset = active ? '-2px' : '';
+                    cell.style.backgroundColor = active ? '#fffbeb' : '';
+                });
+
+                toggle.setAttribute('aria-pressed', active ? 'true' : 'false');
+                if (label) {
+                    label.textContent = active ? 'Showing gaps · ' + gapRowCount : 'Show gaps only';
+                }
+            }
+
+            toggle.addEventListener('click', function () {
+                active = !active;
+                apply();
             });
         })();
     </script>

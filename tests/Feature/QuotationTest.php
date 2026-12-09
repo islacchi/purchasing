@@ -1733,6 +1733,10 @@ class QuotationTest extends TestCase
             ->assertSee('Suggested basket')
             ->assertSee('Awaiting prices')
             ->assertSee('Add all')
+            ->assertSee('Show gaps only')
+            ->assertSee('Add suggested basket')
+            ->assertSee('name="preplist_id"', false)
+            ->assertSee(route('po-cart.bulk-add'), false)
             ->assertSee('name="quotation_id"', false)
             ->assertSee(route('po-cart.add'), false);
     }

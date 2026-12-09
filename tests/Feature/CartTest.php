@@ -443,6 +443,96 @@ class CartTest extends TestCase
         $this->assertContainsEquals(150.0, $prices);
     }
 
+    public function test_bulk_add_scopes_to_one_preplist_and_returns_to_its_page(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+
+        $projectA = $this->project($user, $entity, ['title' => 'Project A', 'reference_no' => 'RF-A']);
+        $projectB = $this->project($user, $entity, ['title' => 'Project B', 'reference_no' => 'RF-B']);
+        $itemA = $this->item(['name' => 'Amoxicillin 500mg']);
+        $itemB = $this->item(['name' => 'Cetirizine 10mg tablet']);
+        $piA = $this->projectItem($projectA, $itemA);
+        $piB = $this->projectItem($projectB, $itemB);
+
+        $preplistA = $this->compile($user, ['name' => 'Batch A', 'sources' => [$piA->id]]);
+        $preplistB = $this->compile($user, ['name' => 'Batch B', 'sources' => [$piB->id]]);
+
+        $supplierA = Supplier::create(['name' => 'Supplier A']);
+        $supplierB = Supplier::create(['name' => 'Supplier B']);
+        $quotationA = $this->createQuotation($user, $preplistA, $supplierA);
+        $quotationB = $this->createQuotation($user, $preplistB, $supplierB);
+
+        $lineA = PreplistItem::where('preplist_id', $preplistA->id)->firstOrFail();
+        $lineB = PreplistItem::where('preplist_id', $preplistB->id)->firstOrFail();
+
+        $quotedA = QuotationItem::create([
+            'quotation_id' => $quotationA->id,
+            'preplist_item_id' => $lineA->id,
+            'unit_price' => 100.00,
+            'quoted_at' => now(),
+        ]);
+        QuotationItem::create([
+            'quotation_id' => $quotationB->id,
+            'preplist_item_id' => $lineB->id,
+            'unit_price' => 200.00,
+            'quoted_at' => now(),
+        ]);
+
+        $this->actingAs($user)
+            ->post(route('po-cart.bulk-add'), ['preplist_id' => $preplistA->id])
+            ->assertRedirect(route('quotation.show-preplist', ['preplist' => $preplistA->id]))
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseCount('po_cart_items', 1);
+        $this->assertDatabaseHas('po_cart_items', ['quotation_item_id' => $quotedA->id]);
+    }
+
+    public function test_bulk_add_ranks_quotes_by_price_per_piece_not_box_price(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+
+        $project = $this->project($user, $entity);
+        $item = $this->item(['name' => 'Amoxicillin 500mg']);
+        $projectItem = $this->projectItem($project, $item, ['quantity' => 100]);
+        $preplist = $this->compile($user, [
+            'name' => 'July Region VII batch',
+            'sources' => [$projectItem->id],
+        ]);
+
+        $bigBox = Supplier::create(['name' => 'Big Box Supplier']);
+        $smallBox = Supplier::create(['name' => 'Small Box Supplier']);
+        $bigQuotation = $this->createQuotation($user, $preplist, $bigBox);
+        $smallQuotation = $this->createQuotation($user, $preplist, $smallBox);
+        $preplistItem = PreplistItem::firstOrFail();
+
+        // ₱100 / 100 pcs = ₱1.00 per piece.
+        $cheapestPerPiece = QuotationItem::create([
+            'quotation_id' => $bigQuotation->id,
+            'preplist_item_id' => $preplistItem->id,
+            'unit_price' => 100.00,
+            'supplier_box_size' => 100,
+            'quoted_at' => now(),
+        ]);
+
+        // ₱80 / 50 pcs = ₱1.60 per piece, despite the lower box price.
+        QuotationItem::create([
+            'quotation_id' => $smallQuotation->id,
+            'preplist_item_id' => $preplistItem->id,
+            'unit_price' => 80.00,
+            'supplier_box_size' => 50,
+            'quoted_at' => now(),
+        ]);
+
+        $this->actingAs($user)
+            ->post(route('po-cart.bulk-add'))
+            ->assertRedirect(route('po-cart'));
+
+        $this->assertDatabaseCount('po_cart_items', 1);
+        $this->assertDatabaseHas('po_cart_items', ['quotation_item_id' => $cheapestPerPiece->id]);
+    }
+
     public function test_cart_items_remove_endpoint_accepts_post_with_delete_method(): void
     {
         $user = $this->admin();
