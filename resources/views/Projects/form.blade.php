@@ -527,6 +527,16 @@
                 el.remove();
             });
 
+            // Dropping the attributes alone leaves the greyed-out field
+            // classes and the "Locked — …" tooltip on the clone, so a fresh
+            // row on an edit form would still look disabled. Restore the
+            // editable styling as well.
+            template.querySelectorAll('input:not([type="checkbox"]), select').forEach(function (el) {
+                el.classList.remove('cursor-not-allowed', 'border-gray-200', 'bg-gray-50', 'text-gray-500', 'pr-7');
+                el.classList.add('border-gray-300', 'bg-white', 'focus:outline-none', 'focus:ring-2', 'focus:ring-teal-300');
+                el.removeAttribute('title');
+            });
+
             return template;
         };
         // Seed row HTML captured at load time so a fresh row can be rebuilt
