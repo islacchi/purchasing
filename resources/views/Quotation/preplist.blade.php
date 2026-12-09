@@ -41,7 +41,6 @@
 
     {{-- Page header --}}
     <section class="mt-3 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-        <div class="h-1 bg-gradient-to-r from-[#0e5266] via-[#1f6b82] to-[#2a7a94]"></div>
         <div class="flex flex-col gap-5 px-6 py-5 lg:flex-row lg:items-center lg:justify-between">
             <div class="min-w-0">
                 <p class="text-[10px] font-bold uppercase tracking-[0.2em] text-[#2a7a94]">Quotation · Preplist details</p>
@@ -529,7 +528,7 @@
                         </svg>
                         {{ $unpricedSupplierLines }} supplier line{{ $unpricedSupplierLines === 1 ? '' : 's' }} still unpriced
                     </span>
-                    <a href="#awaiting-prices"
+                    <a href="#awaiting-prices" data-review-awaiting
                        class="inline-flex items-center gap-1.5 rounded-lg bg-[#0e5266] px-3 py-1.5 text-[10px] font-semibold text-white transition-colors hover:bg-[#0c4757]">
                         Review awaiting prices
                         <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -789,6 +788,24 @@
         document.getElementById('preplistPrintBtn')?.addEventListener('click', function () {
             window.print();
         });
+    </script>
+    <script>
+        (function () {
+            var link = document.querySelector('[data-review-awaiting]');
+            var panel = document.getElementById('awaiting-prices');
+            if (!link || !panel) {
+                return;
+            }
+
+            link.addEventListener('click', function (event) {
+                event.preventDefault();
+                panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                panel.classList.add('ring-2', 'ring-amber-300');
+                window.setTimeout(function () {
+                    panel.classList.remove('ring-2', 'ring-amber-300');
+                }, 1800);
+            });
+        })();
     </script>
     <script>
         (function () {
