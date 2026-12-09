@@ -34,11 +34,11 @@ A Laravel 12 application that runs the procurement cycle end to end: **Projects 
 
 | Module | What it does | Status |
 |--------|--------------|--------|
-| **Projects** | List / search / create / edit / delete projects; award amount, delivery period, per-item fulfillment tracking; soft-delete; worksheet export (`.xlsx`) and print-ready sheet | ✅ Database-backed |
+| **Projects** | List / search / create / edit / delete projects; award amount, delivery period, per-item fulfillment tracking; permanent delete (refused while sourced into a prep list); worksheet export (`.xlsx`) and print-ready sheet | ✅ Database-backed |
 | **Prep Lists** | Compile one or more Project items into a prep list with minimum shelf-life requirements | ✅ Database-backed |
 | **Generate RFQ** | Pick quoted/unquoted items per supplier, generate RFQ `.xlsx` files from a letterhead template (single file or ZIP for multiple suppliers) | ✅ Database-backed, tested |
 | **Quotation** | Track supplier quotations grouped by prep list; upload the supplier's returned `.xlsx`; extract prices/brand/expiry per item; short-dated expiry flag; hands off to PO when complete | ✅ Database-backed |
-| **Purchase Order** | Create a PO from an awarded quotation (draft); send it; receive lines (full qty per line); cancel with reason; admin-only delete of draft/cancelled; PO moves Draft → Sent → Partially received → Completed automatically | ✅ Database-backed |
+| **Purchase Order** | Create a PO from an awarded quotation (draft); send it; receive lines (full or partial qty per line); cancel only the unreceived remainder with reason; admin-only delete of draft/cancelled; PO moves Draft → Sent → Partially received → Completed automatically | ✅ Database-backed |
 | **Entities** | Directory of procuring entities (DOH offices, PGH, …) and suppliers with contact details | ✅ Database-backed |
 | **Notifications (bell)** | Delivery-deadline alerts derived from due dates + project fulfillment progress | ✅ Real, data-driven |
 | **Role-based access control** | Role × module matrix (None / View / Manage) enforced server-side on every module route; admin bypass; greyed/hidden write affordances for view-only roles; shared access-restricted dialog; friendly 403 page | ✅ Working |
@@ -75,8 +75,8 @@ A Laravel 12 application that runs the procurement cycle end to end: **Projects 
 - View modes: **Content** (card list), **Details** (metadata columns), **List** (dense table) — all paged from the same paginated slice (`?page=`).
 - A hidden, folio-sized print sheet renders in print preview (8.5 × 13 in officio, landscape) via a modal; clicking Print calls `window.print()` with the correct `@page` size. The same content streams from `/projects/{project}/download` (`projects.download`) as an `.xlsx` workbook built by `ProjectSummaryWorkbook`.
 - Item lines already compiled into a prep list are **locked** in the form (read-only, greyed, lock icon, tooltip naming the prep list). Saving around locked lines works as usual; a locked line cannot be changed or removed here — do it in the prep list first. Removing a sourced line from the form is refused with a friendly message; nothing is saved until the prep list stops referencing the line.
-- A prep list with **only unprogressed linked quotations** (no priced lines, no uploaded file, no PO) deletes cascade-style along with them: the confirmation modal lists the supplier RFQs that will also be removed. If any linked quotation is progressed, the delete is refused with per-supplier reasons — the same all-or-nothing pattern as the project edit lock.
-- Soft-deleted (`deleted_at`) rather than hard-deleted, so links from prep lists survive; cascade rules prevent deleting a sourced project.
+- A prep list with **only unprogressed linked quotations** (no priced lines, no uploaded file, no PO) is deleted along with them: the confirmation modal lists the supplier RFQs that will also be removed. If any linked quotation is progressed, the delete is refused with per-supplier reasons — the same all-or-nothing pattern as the project edit lock.
+- Deleted permanently (no soft delete anywhere); refused while any prep list still sources its items, so historical prep-list links survive.
 - The line-level field `project_items.fulfillment_status` is what progress counts; there is no project-level status enum.
 
 ### Prep Lists (`/preplist`)
@@ -91,7 +91,7 @@ A Laravel 12 application that runs the procurement cycle end to end: **Projects 
 ### Generate RFQ (`/preplist/{preplist}/generate-rfq`)
 
 - Choose the suppliers to invite and mark which items are inquoted vs. unquoted.
-- The per-supplier item selection is stored on the quotation (`requested_preplist_item_ids`), so the tracker and quotation detail only count the items that supplier was actually asked to quote. Regenerating the RFQ updates that scope.
+- The per-supplier item selection is stored on the quotation (`requested_preplist_item_ids`), so the tracker and quotation detail only count the items that supplier was actually asked to quote. **Regenerating the RFQ replaces that scope** — it never accumulates items from a previous generation.
 - Produces one `.xlsx` file per selected supplier from `resources/templates/RFQ-Template.xlsx`;
   - Single supplier → direct download.
   - Multiple → a ZIP containing one `.xlsx` per supplier.
@@ -109,6 +109,8 @@ A Laravel 12 application that runs the procurement cycle end to end: **Projects 
   - The file is validated against the RFQ template **before** parsing (header layout + column mapping), so garbage files are rejected with a clear message.
   - The parser reads prices, brand, and expiry per item via `App\Support\QuotationWorkbookParser`; expiry values in any format (`MM/YYYY`, month names, ISO) are normalized by `App\Support\ExpiryParser`.
   - Zero or negative unit prices are rejected at upload time.
+  - **The file must belong to the quotation's supplier.** The parser reads the supplier name from the file (row 12) and rejects the upload when it does not match the quotation's supplier — another supplier's file for the same items can no longer be accepted, even when both quote the same unit.
+  - **Same item, different unit = two different lines.** A row whose description matches more than one prep-list line is resolved by the quotation's RFQ scope first, then by the file's Unit column; if it is still ambiguous the upload is rejected with a clear message instead of guessing.
   - For preplists without boxed items, the RFQ drops the "Unit" and "Box Size" columns; the supplier reports packaging through **Supplier's Box Size or Packaging** plus the free-text **Supplier's Unit** column, which is parsed and stored on `quotations_items.supplier_unit`.
 - Per-quotation status is computed from priced lines:
   - `Quoted` when at least one priced line exists; `Awaiting quote` otherwise.
@@ -124,7 +126,7 @@ A Laravel 12 application that runs the procurement cycle end to end: **Projects 
 - Allocation across project sources is **proportional** — the PO splits down to the project lines so you know exactly which project it fulfils — recorded in `purchase_order_item_allocations`.
 - PO numbers come from the shared `number_sequences` table as `PO-YYYY-NNNN`.
 - Status flow: `draft → sent → partially_received → completed` (cancel any time before completion; admin-only delete of draft/cancelled POs).
-- Receiving: each line has a **Mark as received** checkbox with a confirmation modal — confirming records the full line qty as received and moves the PO to `partially_received` / `completed`. Once a line is received it is locked in the UI and un-marking is refused server-side; `expected_received` guards against stale pages and races.
+- Receiving: each line has a **Mark as received** checkbox with a confirmation modal — the modal defaults to the full outstanding qty but accepts a **partial qty**, so a line can arrive across several deliveries; confirming records the receipt (with its destination) and moves the PO to `partially_received` / `completed`. Once a line is fully received it is locked in the UI and un-marking is refused server-side; `expected_received` guards against stale pages and races. Cancelling a PO with received stock cancels **only the unreceived remainder** — received stock and project allocations stay untouched, and the confirmation modal spells out the lacking quantity.
 - **Single-file Excel download** — clicking **Create draft POs** on the PO cart generates the PO Excel as an attachment right after the draft POs are created; the `purchase-order.workbook` route re-downloads it for a saved PO.
 - **Units and prices on the PO follow the supplier's quote.** When the item has no box size but the supplier quoted a box (`supplier_box_size`), checkout converts the cart qty to the supplier's boxes (`ceil(cart qty / supplierBox)`), and the PO line keeps the supplier's `unit_price`; when the supplier packs differently than our packaging, the PO line snapshots the supplier's pack in `purchase_order_items.box_size` (piece-tracked lines: `orderedPieces()` = qty × box_size).
 - **PO show** — for lines whose supplier quoted a box, the *Unit price* column shows the quoted price per piece (`unit_price ÷ box`), a **Quoted price per box** column shows the supplier's quoted price, and *Total unit price* is the line total (qty × unit_price).
@@ -133,7 +135,7 @@ A Laravel 12 application that runs the procurement cycle end to end: **Projects 
 ### Entities (`/entities`)
 
 - Tabs for **Procuring Entities** and **Suppliers** (the same `/entities` route selects the tab).
-- CRUD with search; soft-delete so historical links survive.
+- CRUD with search; permanent delete — refused while the record is referenced (a procuring entity with projects, a supplier with quotations or POs), so historical links survive.
 - Only the fields the jurisdiction requires (name, type, address, contact person, contact number, email).
 
 ### Item Catalog (`/item-catalog`)
@@ -188,7 +190,7 @@ A Laravel 12 application that runs the procurement cycle end to end: **Projects 
 
 ## Database schema
 
-The schema is 40 migrations deep and is described in full by the ER diagram below. Tables are grouped into **auth/roles**, **catalog**, **procurement/project & prep lists**, **quotation tracker**, **purchase orders**, and **audit**.
+The schema is 47 migrations deep and is described in full by the ER diagram below. Tables are grouped into **auth/roles**, **catalog**, **procurement/project & prep lists**, **quotation tracker**, **purchase orders**, and **audit**.
 
 ### ER diagram
 
@@ -274,7 +276,6 @@ erDiagram
         string contact_person
         string contact_no
         string email
-        timestamp deleted_at
     }
     projects {
         bigint id PK
@@ -288,7 +289,6 @@ erDiagram
         smallint delivery_days
         date delivery_due_date
         text notes
-        timestamp deleted_at
     }
     item_categories {
         bigint id PK
@@ -309,7 +309,6 @@ erDiagram
         string contact_person
         string contact_no
         string email
-        timestamp deleted_at
     }
     preplists {
         bigint id PK
@@ -319,7 +318,6 @@ erDiagram
         text notes
         timestamp created_at
         timestamp updated_at
-        timestamp deleted_at
     }
     project_items {
         bigint id PK
@@ -437,7 +435,7 @@ erDiagram
 | `item_categories` | Groups items (`drugs and medicines`, `supplies and equipments`, …). |
 | `items` | The catalogue of orderable goods with `default_min_shelf_life_months` and nullable `box_size` (units per box). |
 | `procuring_entities` | The buying institutions (DOH Region VII, PGH Manila, …). |
-| `suppliers` | External suppliers with contact details. Soft-deleted. |
+| `suppliers` | External suppliers with contact details. Deleted permanently; deletion is refused while quotations or POs reference it. |
 
 **Projects / prep lists (5)**
 
@@ -463,7 +461,7 @@ erDiagram
 |-------|---------|
 | `purchase_orders` | `status`: `draft`, `sent`, `partially_received`, `completed`, `cancelled`. |
 | `purchase_order_items` | Lines from the RFQ to the PO; unique `(purchase_order_id, quotation_item_id)`. When the supplier packs differently, `box_size` snapshots their pack so pieces reconcile (`qty × box_size`). |
-| `purchase_order_receipts` | One row per receipt event; `received_qty` always records the full line quantity (the UI has no partial-qty field yet), and `lot_no` / `expiry_date` exist for a future capture step. Kept even after full receipt. |
+| `purchase_order_receipts` | One row per receipt event; `received_qty` records what arrived that trip (the modal defaults to the full outstanding qty but accepts a partial amount), and `lot_no` / `expiry_date` exist for a future capture step. Kept even after full receipt. |
 | `purchase_order_item_allocations` | Pro-rated split of each PO line back onto the project lines it fulfils. |
 
 **Audit (1)**
@@ -500,11 +498,11 @@ Send to supplier → lines received per line item → PO auto-moves Sent → Par
 1. **Create a project** — pick a procuring entity, items, per-item quantity and data. The project has no status enum; progress reads `project_items.fulfillment_status`.
 2. **Compile a prep list** — select project items across projects and set a **minimum shelf life** per line (clamped to the item default).
 3. **Generate the RFQ** — select the suppliers to solicit and click Generate. Single supplier → one `.xlsx`; multiple → a `.zip`. The template hides available quantities and price columns from the supplier.
-4. **Upload the supplier's returned file** — the tracker auto-matches each row by item description (case-insensitive, normalized). Unit price ≤ 0 is rejected. Expiry is parsed crash-proof (`09/2026`, `Sep 2026`, ISO…).
+4. **Upload the supplier's returned file** — the tracker auto-matches each row by item description (case-insensitive, normalized); same-name/different-unit lines are resolved by RFQ scope or the file's unit, and a file whose supplier name doesn't match the quotation is rejected. Unit price ≤ 0 is rejected. Expiry is parsed crash-proof (`09/2026`, `Sep 2026`, ISO…).
 5. **Create the PO** — one click from the Quotation screen (manager-only, viewers get the access-restriction modal). The PO is created in `draft` and split proportionally across the projects' lines.
 6. **Send the PO** — moves it to `sent`.
-7. **Receive lines** — tick the line's checkbox and confirm the modal; the status auto-moves to `partially_received` or `completed`. Once received, the line is locked and cannot be unmarked.
-8. **Delete / cancel** — delete only in `draft` / `cancelled` (admin-only); cancel allowed anytime.
+7. **Receive lines** — tick the line's checkbox, enter the quantity that arrived (defaults to the full outstanding qty) and confirm; a line can arrive across several deliveries. The status auto-moves to `partially_received` or `completed`. A fully received line is locked and cannot be unmarked.
+8. **Delete / cancel** — delete only in `draft` / `cancelled` (admin-only); cancel allowed anytime — cancellation covers **only the unreceived remainder**, so received stock and project allocations stay untouched.
 
 ---
 
@@ -591,8 +589,10 @@ Seeded module grants: **Procurement Officer → Manage** on all six modules, **V
 | Session lifetime | Absolute lifetime enforced by custom middleware (`session.absolute_lifetime`, default 8 hours); no idle timeout. |
 | Login throttling | `throttle:6,1` on the login POST route. |
 | PO deletion | Restricted to Administrator; only `draft` and `cancelled` orders may be deleted. |
-| Prep list deletion | Blocked while any quotation references it. |
+| Prep list deletion | Blocked while any **progressed** quotation references it (prices, file, or PO); unprogressed quotations are deleted with it, permanently. |
 | Project deletion | Blocked while any prep-list source references its items. |
+| Supplier deletion | Blocked while any quotation or purchase order references it. |
+| Procuring entity deletion | Blocked while any project references it. |
 | Quotation cancellation | Unattached quotations (never used in a PO) may be deleted by anyone with Manage access; once used in a PO, only Administrators may delete. |
 
 ### Notes on the amber dialog
@@ -689,7 +689,7 @@ Ask any earlier operator which back-up they need; the history table on the page 
 composer run test          # or: php artisan test
 ```
 
-Every suite feature-tests through `RefreshDatabase` on in-memory SQLite. Current baseline: **310 passed / 1789 assertions**. Quotation upload tests patch worksheet XML inside the generated workbook to simulate supplier submissions.
+Every suite feature-tests through `RefreshDatabase` on in-memory SQLite. Current baseline: **318 passed / 1923 assertions**. Quotation upload tests patch worksheet XML inside the generated workbook to simulate supplier submissions.
 
 Role-access tests (`ModuleAccessTest`) cover the seeded grants, server-side middleware enforcement on all module routes, the privileges matrix update flow, sidebar visibility, viewer affordances (inert buttons, restricted dialogs, 403 page), and the admin-bypass rule.
 
@@ -701,19 +701,20 @@ Legend: ✅ done · 🚧 in progress / not started.
 
 ### Done
 - [x] **Authentication** — username/email + password, account activation, absolute session lifetime enforcement, throttled login, clear login-error messages
-- [x] **Entities** — procuring entities and suppliers: list/search/create/edit/delete, soft-delete, stored contact details
-- [x] **Projects** — list/search/create/edit/delete, delivery due-date tracking, per-item fulfillment status, progress bar, soft-delete, Excel export & print-ready folio sheet
+- [x] **Entities** — procuring entities and suppliers: list/search/create/edit/delete, stored contact details, permanent delete guarded by references (no soft delete)
+- [x] **Projects** — list/search/create/edit/delete, delivery due-date tracking, per-item fulfillment status, progress bar, permanent delete guarded by prep-list references, Excel export & print-ready folio sheet
 - [x] **Prep Lists** — list/search/create/edit/delete, item compilation with source quantities, per-project expiry/shelf-life rules, grouped by source project
 - [x] **RFQ Excel generation** — letterhead template, dynamic item rows, `.xlsx` download, ZIP for multiple suppliers, expiry/brand/unit price/shelf-life fields pre-labelled
-- [x] **Quotation** — database-backed tracker (grouped by prep list), supplier-file upload with strict template validation, per-item price/brand/expiry extraction, per-project expiry-vs-delivery colour coding, short-dated warning, delete/replace the uploaded file (doesn't delete the entry) — **blocked end-to-end once a PO references those quoted lines**, optimistic fingerprint guard on re-uploads
-- [x] **Purchase Order** — create from awarded quotation (proportional allocation across project sources), draft → Sent → Partially received → Completed, cancel with reason, admin-only delete of draft/cancelled POs, Excel download on generation
+- [x] **Quotation** — database-backed tracker (grouped by prep list), supplier-file upload with strict template validation **plus supplier-name and unit scoping** (a file from the wrong supplier is rejected; same-name/different-unit lines resolve by RFQ scope or unit), per-item price/brand/expiry extraction, per-project expiry-vs-delivery colour coding, short-dated warning, delete/replace the uploaded file (doesn't delete the entry) — **blocked end-to-end once a PO references those quoted lines**, optimistic fingerprint guard on re-uploads
+- [x] **Purchase Order** — create from awarded quotation (proportional allocation across project sources), draft → Sent → Partially received → Completed, full or partial receiving per line, cancel only the unreceived remainder with reason, admin-only delete of draft/cancelled POs, Excel download on generation
 - [x] **Pagination** — every row-based list paginates server-side with adjustable per-page size (Projects, Prep Lists, Quotation, Purchase Orders, Settings → Logs)
 - [x] **Optimistic concurrency** — three hot paths guarded: PO receipt toggle (state snapshot), project edit (fingerprint), quotation document re-upload (fingerprint)
 - [x] **Project edit lock** — `syncItems()` reconciles instead of wiping: existing lines are matched and updated, new lines created, removed lines deleted only when unsourced; lines sourced into a prep list are immutable end-to-end (read-only in the form; refused server-side; the save rolls back with a friendly message if a sourced line is removed)
-- [x] **Tests** — 310 passing (1789 assertions)
+- [x] **Tests** — 318 passing (1923 assertions)
 - [x] **Delivery notifications** — header bell feed from due dates + fulfillment progress (red: due ≤ 2 days or overdue, amber: due ≤ 7 days — or ≤ 14 with nothing fulfilled yet); clears when the risk resolves; empty projects never alert
 - [x] **Excel export** — project summary as `.xlsx` (plus printable folio view)
-- [x] **Data-integrity guards** — a project cannot be deleted while sourced into a prep list; a prep list cannot be deleted while any of its linked quotations is progressed (prices, document, or PO); deleting a prep list cascades its linked quotations; a quoted quotation requires its uploaded file removed first; document delete is separate from quotation delete.
+- [x] **Data-integrity guards** — a project cannot be deleted while sourced into a prep list; a prep list cannot be deleted while any of its linked quotations is progressed (prices, document, or PO); deleting a prep list deletes its unprogressed quotations along with it; a supplier cannot be deleted while quotations or POs reference it; a procuring entity cannot be deleted while projects reference it; a quoted quotation requires its uploaded file removed first; document delete is separate from quotation delete.
+- [x] **Permanent deletion (no soft deletes)** — `SoftDeletes` removed from Preplist, Project, Supplier, and ProcuringEntity; `deleted_at` columns dropped (migration `2026_12_07_000003`); restore routes/UI removed; quotations no longer cascade at the database level (migration `2026_12_07_000004`) — the controller deletes them explicitly with their prep list.
 - [x] **Unique junction indexes** — composite unique constraints on `preplist_items` / `quotation_items` / `purchase_order_items`; duplicate key violations surface as validation errors
 - [x] **Expiry normalization** — supplier `.xlsx` expiry cells (`MM/YYYY`, month names, ISO dates) parsed crash-proof by `App\Support\ExpiryParser`; expiry columns are real `DATE` columns
 - [x] **Role-based access control** — `role_module_access` matrix (None / View / Manage) configured from Settings → Privileges; enforced by the `module:{module}` middleware
@@ -729,7 +730,7 @@ Legend: ✅ done · 🚧 in progress / not started.
 
 ### Known fragility worth addressing
 
-- **A quotation whose prep list is missing can be locked out of normal editing but NOT of restoration.** The UI now offers a one-click **Restore prep list** button on the banner for Manage-level roles; the row (and its items, allocations, and this quotation) is un-trashed intact, and the quotation becomes fully editable again. If restoration fails or the role is View-only, the banner still offers "Delete quotation" as the permanent escape hatch, and `Preplist::withTrashed()->find($id)->restore()` remains the DB-level path as a last resort.
+- **A quotation can outlive its prep list only through direct database edits.** Prep-list deletion now removes the prep list **and** its unprogressed quotations together (any progressed quotation blocks the delete), and the database no longer cascade-deletes quotations on its own. If a prep list row ever disappears out-of-band, the quotation pages still render with a "Prep list removed" notice, and deleting the quotation remains the permanent escape hatch.
 - **Viewers can't Manage their own profile.** Password change/update is admin-only in the current build; viewers cannot reset their own passwords.
 
 ---
@@ -738,12 +739,12 @@ Legend: ✅ done · 🚧 in progress / not started.
 
 Accepted trade-offs in the current build — worth knowing before relying on the numbers:
 
-- **Requested quantity is an upper bound.** It is the sum of quantities in non-deleted projects; it is not reduced by received PO quantities, stock on hand, or fulfillment status.
+- **Requested quantity is an upper bound.** It is the sum of quantities in existing projects; it is not reduced by received PO quantities, stock on hand, or fulfillment status.
 - **Savings estimates exclude real-world costs.** They use the requested quantity × (average − best) from current quotes and ignore freight, taxes, lead time, minimum order quantities, unit conversions, and delivery windows. Supplier-stated brand/expiry are shown but not enforced against a project's delivery date.
 - **Deleting an uploaded quotation file deletes its priced lines.** The price history derived from those lines cannot be rebuilt from the file afterwards.
 
 - **Supplier colour is not persisted.** Colours are assigned by sorted supplier order, so adding or removing a supplier can reassign chart colours.
-- **Soft-deleted suppliers keep their historical priced lines visible** because the index reads submitted quotation rows. If a supplier's history must remain, restore it under Entities rather than deleting it.
+- **Suppliers with history cannot be deleted.** A supplier referenced by any quotation or purchase order is refused at delete time, so historical priced lines always resolve to a live supplier row — there is no restore path to worry about.
 - **Ties count as a win for every tied supplier** in the competitiveness scorecard.
 
 - **Notifications are live by design.** The bell badge shows current delivery risks only, and it clears when the risk is resolved (all lines fulfilled or covered by stock) — there is deliberately no persisted notification log or read state; projects with no items never raise an alert.
@@ -766,7 +767,7 @@ purchasing/
 │   │                           #   ProjectSummaryWorkbook, DatabaseDumper, DatabaseRestorer, BackupStorage, Pagination
 │   └── Providers/              # access-settings gate; view composer feeds the bell icon
 ├── database/
-│   ├── migrations/             # 40 migrations covering the whole domain (seeded role grants, activity logs,
+│   ├── migrations/             # 47 migrations covering the whole domain (seeded role grants, activity logs,
 │   │                           #   unique junction indexes, expiry → DATE columns)
 │   ├── seeders/                # AdminUserSeeder (admin / user1 / user2 + seeded module grants)
 │   └── purchasing_db.sql       # committed dump for the dev snapshot

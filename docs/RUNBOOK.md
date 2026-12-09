@@ -96,7 +96,7 @@ The one failure you cannot script around is the PC itself dying. When that happe
 The Restore button requires typing `RESTORE` and takes a fresh safety snapshot first; administrators stay logged in. If a restore went wrong, restore *that* safety snapshot (it's at the top of the back-up list). Nothing is lost that was ever valid.
 
 **"A quotation is locked and nobody can fix it"**
-Known case: the quotation's prep list was soft-deleted. Fix: **Manage → the amber banner → Restore prep list** (it brings the row back). If the role can't, an Administrator can; worst case the DB path `Preplist::withTrashed()->find($id)->restore()` exists via Tinker (`php artisan tinker`). Then editing works again.
+Known case: the quotation's prep list row is gone — only possible through direct database edits, because the app now deletes unprogressed quotations together with their prep list and refuses to delete a prep list that has any progressed quotation. Fix: if the quotation is no longer needed, **Manage → Delete quotation** (permanent). If it must be kept, recreate the prep list with the same items, then repoint the quotation's `preplist_id` to it via Tinker (`php artisan tinker`).
 
 **"The login page loads but looks broken (no styling)"**
 The self-hosted stylesheet failed to load. First check: **APP_URL in `.env` points at the address the other PCs use** (e.g. `http://192.168.0.10:8000`, not `localhost`) — if it doesn't, every `asset()` URL resolves to the viewer's own machine and icons/logo/stylesheet all break. Second: confirm `public\js\tailwind-play-cdn.js` exists (§7). If the file is missing, copy it from any git clone of the repo — it is committed.
