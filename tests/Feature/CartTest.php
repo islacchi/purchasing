@@ -184,7 +184,7 @@ class CartTest extends TestCase
             ]);
 
         $this->assertDatabaseCount('purchase_orders', 1);
-        $po = \App\Models\PurchaseOrder::firstOrFail();
+        $po = PurchaseOrder::firstOrFail();
         $this->assertSame(30, (int) $po->items()->firstOrFail()->qty);
     }
 
@@ -206,7 +206,7 @@ class CartTest extends TestCase
             ]);
 
         $this->assertDatabaseCount('purchase_orders', 1);
-        $po = \App\Models\PurchaseOrder::firstOrFail();
+        $po = PurchaseOrder::firstOrFail();
         $this->assertSame(40, (int) $po->items()->firstOrFail()->qty);
     }
 
@@ -834,14 +834,32 @@ class CartTest extends TestCase
         $line = PurchaseOrderItem::where('quotation_item_id', $quotation->items()->first()->id)->firstOrFail();
 
         // The generated PO is in the supplier's units: 2 boxes at ₱100
-        // each — matching the cart total of ₱200.
+        // each — matching the cart total of ₱200. The supplier pack is
+        // snapshotted on the line so receipts reconcile in base pieces.
         $this->assertSame(2, (int) $line->qty);
         $this->assertSame('100.00', (string) $line->unit_price);
-        $this->assertNull($line->box_size);
+        $this->assertSame(100, (int) $line->box_size);
+        $this->assertTrue($line->trackedInPieces());
+        $this->assertSame(200, $line->orderedPieces());
+        $this->assertSame(200, (int) $line->allocations()->sum('qty'));
         $this->assertEqualsWithDelta(200.00, $line->extendedTotal(), 0.01);
+
+        // Receiving it credits the project in pieces, not in supplier boxes.
+        $po = PurchaseOrder::query()->firstOrFail();
+        $this->actingAs($user)->post(route('purchase-order.send', ['purchaseOrder' => $po->id]));
+
+        $this->actingAs($user)
+            ->post(route('purchase-order.receive', ['purchaseOrder' => $po->id, 'purchaseOrderItem' => $line->id]), [
+                'received_qty' => 200,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $projectItem->refresh();
+        $this->assertSame(200, (int) $projectItem->in_stock);
+        $this->assertSame('fulfilled', $projectItem->fulfillment_status);
     }
 
-    public function test_po_show_displays_the_quoted_price_per_piece_for_boxless_lines(): void
+    public function test_po_show_displays_the_supplier_box_price_for_boxless_lines(): void
     {
         $user = $this->admin();
         $entity = $this->entity();
@@ -880,8 +898,9 @@ class CartTest extends TestCase
             ->get(route('purchase-order.show', ['purchaseOrder' => $po->id]))
             ->assertOk()
             ->assertSee('BoxlessSlab')
-            // Unit price column: the quoted price per piece (100 / 100 = 1.00).
-            ->assertSee('1.00')
+            // Unit price column: the supplier's price per box (the line's
+            // qty is in their boxes), so qty × price matches the line total.
+            ->assertSee('100.00')
             // A single-project PO keeps the plain "Quoted Price" header and
             // shows that project's quoted (awarded) price, not the supplier's
             // quotation price (305.00).

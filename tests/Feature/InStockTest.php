@@ -181,6 +181,57 @@ class InStockTest extends TestCase
             ->assertSee('value="50"', false);
     }
 
+    public function test_editing_a_project_keeps_partial_box_stock_exact(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity);
+        $item = $this->item(['name' => 'Partial Box Stock']);
+        $projectItem = $this->projectItem($project, $item, [
+            'quantity' => 5,
+            'box_size' => 100,
+            'box_size_overridden' => true,
+            'in_stock' => 150,
+        ]);
+
+        $payload = [
+            'procuring_entity_id' => $entity->id,
+            'title' => 'Purchase of pharma supplies',
+            'reference_no' => 'RF-2026-0042',
+            'mode_of_procurement' => 'small_value',
+            'items' => [
+                [
+                    'description' => 'Partial Box Stock',
+                    'category' => 'drugs and medicines',
+                    'unit' => 'Box',
+                    'box_size' => 100,
+                    'quantity' => 5,
+                    'in_stock' => 2, // what the form shows for 150 pcs on a 100-pack
+                    'unit_cost' => 320,
+                    'quoted_price' => 305,
+                ],
+            ],
+        ];
+
+        // An untouched stock field must not round 150 pieces up to 200.
+        $this->actingAs($user)
+            ->put(route('projects.update', ['project' => $project->id]), $payload)
+            ->assertSessionHasNoErrors();
+
+        $projectItem->refresh();
+        $this->assertSame(150, (int) $projectItem->in_stock);
+        $this->assertSame('partial', $projectItem->fulfillment_status);
+
+        // A typed change is still read in boxes.
+        $payload['items'][0]['in_stock'] = 3;
+
+        $this->actingAs($user)
+            ->put(route('projects.update', ['project' => $project->id]), $payload)
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(300, (int) $projectItem->fresh()->in_stock);
+    }
+
     public function test_stock_covered_items_count_as_fulfilled_in_project_progress(): void
     {
         $user = $this->admin();

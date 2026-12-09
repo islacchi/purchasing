@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Item;
 use App\Models\ItemCategory;
+use App\Models\PoCartItem;
 use App\Models\Preplist;
 use App\Models\PreplistItem;
 use App\Models\ProcuringEntity;
@@ -336,7 +337,7 @@ class MixedBoxSizeTest extends TestCase
             ->post(route('po-cart.add'), ['quotation_item_id' => $quotationItem->id])
             ->assertSessionHasNoErrors();
 
-        $this->assertSame(650, (int) \App\Models\PoCartItem::query()->firstOrFail()->qty);
+        $this->assertSame(650, (int) PoCartItem::query()->firstOrFail()->qty);
 
         $this->actingAs($user)
             ->get(route('po-cart'))
@@ -411,5 +412,51 @@ class MixedBoxSizeTest extends TestCase
         $this->assertNull($poLine->box_size);
         $this->assertSame(650, $poLine->orderedPieces());
         $this->assertSame(650, (int) $poLine->allocations()->sum('qty'));
+    }
+
+    public function test_a_mixed_line_receipt_credits_each_project_exactly_its_pieces(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $item = $this->item();
+        $supplier = Supplier::create(['name' => 'Local Store']);
+
+        $hundred = $this->projectItem(
+            $this->project($user, $entity, ['title' => 'Project A', 'reference_no' => 'RF-A']),
+            $item,
+            ['quantity' => 5, 'box_size' => 100, 'box_size_overridden' => true],
+        );
+        $fifty = $this->projectItem(
+            $this->project($user, $entity, ['title' => 'Project B', 'reference_no' => 'RF-B']),
+            $item,
+            ['quantity' => 3, 'box_size' => 50, 'box_size_overridden' => true],
+        );
+
+        $preplist = $this->compile($user, [$hundred, $fifty]);
+        $line = $this->line();
+
+        $this->actingAs($user)
+            ->post(route('preplist.local-purchase.store', ['preplist' => $preplist->id]), [
+                'supplier_id' => $supplier->id,
+                'selected' => [$line->id],
+                'lines' => [$line->id => ['qty' => 650, 'unit_price' => '10.00']],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $po = PurchaseOrder::query()->firstOrFail();
+        $poLine = PurchaseOrderItem::query()->firstOrFail();
+
+        // The mixed line has no pack, so it is received in pieces. Each
+        // project is credited its own pieces (500 + 150), never multiplied
+        // by its requirement pack again.
+        $this->actingAs($user)
+            ->post(route('purchase-order.bought', ['purchaseOrder' => $po->id]), [
+                'quantities' => [$poLine->id => 650],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(650, (int) $poLine->fresh()->receipts()->sum('received_qty'));
+        $this->assertSame(500, (int) $hundred->fresh()->in_stock);
+        $this->assertSame(150, (int) $fifty->fresh()->in_stock);
     }
 }

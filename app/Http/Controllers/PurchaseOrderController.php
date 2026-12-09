@@ -8,10 +8,12 @@ use App\Models\PurchaseOrderItem;
 use App\Models\Quotation;
 use App\Models\Supplier;
 use App\Support\ActivityLogger;
+use App\Support\PackagingAdjuster;
 use App\Support\Pagination;
 use App\Support\PurchaseOrderCreator;
-use App\Support\PurchaseReceipts;
 use App\Support\PurchaseOrderWorkbook;
+use App\Support\PurchaseReceipts;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -138,18 +140,20 @@ class PurchaseOrderController extends Controller
                 // A supplier packing differently changes the quantity unit: one
                 // of their boxes covers theirBox pieces, so the orderable
                 // quantity is the pack-adjusted ceiling of the requirement.
+                // Mixed packs and packless requirements have no "our box" to
+                // convert from, so the requirement is already in pieces.
                 $itemBox = $preplistItem->boxSize();
                 $supplierBox = $quotationItem?->supplier_box_size !== null
                     ? (int) $quotationItem->supplier_box_size
                     : null;
 
-                if ($mixedBoxSizes) {
+                if ($mixedBoxSizes || $itemBox === null) {
                     $maxQty = $supplierBox
                         ? (int) ceil($remainingPieces / $supplierBox)
                         : $remainingPieces;
                     $supplierPack = $supplierBox;
                 } else {
-                    $suggestion = \App\Support\PackagingAdjuster::suggestion($itemBox, $supplierBox, $remaining);
+                    $suggestion = PackagingAdjuster::suggestion($itemBox, $supplierBox, $remaining);
                     $maxQty = $suggestion ? $suggestion['neededBoxes'] : $remaining;
                     $supplierPack = $suggestion ? $suggestion['theirBox'] : null;
                 }
@@ -259,20 +263,21 @@ class PurchaseOrderController extends Controller
             // boxes: one of their boxes covers theirBox pieces, so the
             // orderable quantity is the pack-adjusted ceiling of the
             // requirement, and the PO line snapshots that pack so receipt
-            // accounting reconciles in base pieces.
+            // accounting reconciles in base pieces. Mixed packs and packless
+            // requirements have no "our box" and are counted in pieces.
             $itemBox = $preplistItem->boxSize();
             $supplierBox = $quotationItem->supplier_box_size !== null
                 ? (int) $quotationItem->supplier_box_size
                 : null;
             $mixedBoxSizes = $preplistItem->hasMixedBoxSizes();
 
-            if ($mixedBoxSizes) {
+            if ($mixedBoxSizes || $itemBox === null) {
                 $maxQty = $supplierBox
                     ? (int) ceil($requestedPieces / $supplierBox)
                     : $requestedPieces;
                 $lineBoxSize = $supplierBox;
             } else {
-                $suggestion = \App\Support\PackagingAdjuster::suggestion($itemBox, $supplierBox, $requested);
+                $suggestion = PackagingAdjuster::suggestion($itemBox, $supplierBox, $requested);
                 $maxQty = $suggestion ? $suggestion['neededBoxes'] : $requested;
                 $lineBoxSize = $suggestion ? $suggestion['theirBox'] : null;
             }
@@ -376,7 +381,7 @@ class PurchaseOrderController extends Controller
     {
         $purchaseOrder->load(['supplier', 'quotation.preplist', 'items.item', 'items.quotationItem', 'items.preplistItem.sources.projectItem.item']);
 
-        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('Purchaseorder.pdf', ['purchaseOrder' => $purchaseOrder])
+        $pdf = Pdf::loadView('Purchaseorder.pdf', ['purchaseOrder' => $purchaseOrder])
             ->setPaper('a4', 'portrait');
 
         return $pdf->download($purchaseOrder->po_number.'.pdf');
@@ -544,11 +549,11 @@ class PurchaseOrderController extends Controller
                 ->withErrors(['purchase_order' => 'Someone else already recorded this receipt since the page was loaded. Refresh the page and try again.']);
         }
 
-        // Piece-tracked lines (one packing declared on the line: boxed local
-        // purchases, and supplier lines whose supplier packs differently) are
-        // reconciled in base pieces — a partial pack of the requirement stays
-        // open and the project cannot complete on short physical stock.
-        $remaining = $purchaseOrderItem->trackedInPieces()
+        // Piece-based lines (a packing snapshot, or mixed packs with no single
+        // pack) are reconciled in base pieces — a partial pack of the
+        // requirement stays open and the project cannot complete on short
+        // physical stock.
+        $remaining = $purchaseOrderItem->countsInPieces()
             ? $purchaseOrderItem->remainingPieces()
             : $purchaseOrderItem->remainingQty();
 
@@ -625,7 +630,7 @@ class PurchaseOrderController extends Controller
             ->route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id])
             ->with('status', $qty === $remaining
                 ? 'Line marked as received.'
-                : 'Recorded '.$qty.' of '.($purchaseOrderItem->trackedInPieces() ? $purchaseOrderItem->orderedPieces() : $purchaseOrderItem->qty).' received.');
+                : 'Recorded '.$qty.' of '.($purchaseOrderItem->countsInPieces() ? $purchaseOrderItem->orderedPieces() : $purchaseOrderItem->qty).' received.');
     }
 
     /**
@@ -708,7 +713,7 @@ class PurchaseOrderController extends Controller
             // size comes from the item actually bought (a line can outlive a
             // box-size edit); the requirement snapshot only backs packless
             // items, and the store's pack can still be recorded per purchase.
-            $tracked = $line->trackedInPieces();
+            $tracked = $line->countsInPieces();
             $remaining = $tracked ? $line->remainingPieces() : $line->remainingQty();
             $requirementBox = $tracked ? (int) ($line->item?->box_size ?? $line->box_size) : 0;
             $boxSize = $requirementBox > 0 ? (int) ($boxSizes[$line->id] ?? $requirementBox) : 0;

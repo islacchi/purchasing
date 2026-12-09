@@ -136,6 +136,18 @@ class PurchaseOrderItem extends Model
     }
 
     /**
+     * Whether this line's quantities (qty, receipts, cancellations and
+     * allocations) are counted in base pieces. A line is piece-based when it
+     * snapshots a pack, or when its sources mix packs (no single pack exists
+     * to count in, so pieces are the only exact unit). Every other line
+     * counts in its display unit.
+     */
+    public function countsInPieces(): bool
+    {
+        return $this->trackedInPieces() || ($this->preplistItem?->hasMixedBoxSizes() ?? false);
+    }
+
+    /**
      * The full ordered quantity in base pieces (or plain units).
      */
     public function orderedPieces(): int

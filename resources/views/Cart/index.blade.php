@@ -134,7 +134,7 @@
                                                        data-cart-item-id="{{ $line['cartItem']->id }}"
                                                        data-unit-price="{{ $line['unit_price'] }}"
                                                        data-supplier-id="{{ $group['supplier']->id ?? '' }}"
-                                                        data-supplier-box="{{ $line['supplierBox'] ?? '' }}"
+                                                       data-supplier-box="{{ ($line['mixed_box_sizes'] || ! $line['itemBox']) && $line['supplierBox'] ? $line['supplierBox'] : '' }}"
                                                        value="{{ $line['qty'] }}"
                                                        form="checkoutForm">
                                                 @if (! $line['itemBox'] && $line['supplierBox'])

@@ -55,7 +55,7 @@
         $hasReceivedStock = $items->contains(fn ($item) => $item->receivedQty() > 0);
         $lackingLines = $items->filter(fn ($item) => $item->remainingPieces() > 0)->values();
         $lackingSummaries = $lackingLines->map(function ($item) {
-            $unit = $item->trackedInPieces() ? 'pcs' : ($item->item?->unit ?? 'units');
+            $unit = $item->countsInPieces() ? 'pcs' : ($item->item?->unit ?? 'units');
 
             return number_format($item->remainingPieces()).' '.$unit;
         });
@@ -329,7 +329,7 @@
 
                                 $cancelledQty = $item->cancelledQty();
                                 $hasCancellation = $cancelledQty > 0;
-                                $lineUnit = $item->trackedInPieces()
+                                $lineUnit = $item->countsInPieces()
                                     ? ' pcs'
                                     : ' '.($item->item?->unit ?? 'units');
                             @endphp
@@ -365,12 +365,12 @@
                                 <td class="break-words px-3 py-2 text-right font-semibold text-gray-900">{{ $item->unit_price === null ? '—' : $peso($item->extendedTotal()) }}</td>
                                                                 <td class="whitespace-nowrap px-3 py-2.5 text-center text-gray-700">
                                     @php($receivedQty = $item->receivedQty())
-                                    @php($tracked = $item->trackedInPieces())
+                                    @php($tracked = $item->countsInPieces())
                                     {{ number_format($receivedQty) }} / {{ number_format($item->orderedPieces()) }}{{ $tracked ? ' pcs' : '' }}
                                 </td>
                                 <td class="whitespace-nowrap px-3 py-2.5 text-center">
                                     @php($receivedQty = $item->receivedQty())
-                                    @php($tracked = $item->trackedInPieces())
+                                    @php($tracked = $item->countsInPieces())
                                     @if ($receivedQty > 0)
                                         <p class="text-[11px] font-semibold {{ $isReceived ? 'text-green-700' : ($hasCancellation ? 'text-red-700' : 'text-amber-700') }}">
                                             {{ number_format($receivedQty) }} / {{ number_format($item->orderedPieces()) }}{{ $tracked ? ' pcs' : '' }}
@@ -680,7 +680,7 @@
                     @foreach ($items as $item)
                         @php($boughtSoFar = $item->receivedQty())
                         @php($lineDone = $item->isReceived())
-                        @php($tracked = $item->trackedInPieces())
+                        @php($tracked = $item->countsInPieces())
                         @php($outstanding = $tracked ? $item->remainingPieces() : $item->remainingQty())
                         <div id="boughtLineRow-{{ $item->id }}" class="py-3">
                             <div class="flex flex-wrap items-start justify-between gap-2">

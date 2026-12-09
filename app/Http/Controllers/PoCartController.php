@@ -6,6 +6,7 @@ use App\Models\PoCartItem;
 use App\Models\PurchaseOrderItem;
 use App\Models\Quotation;
 use App\Models\QuotationItem;
+use App\Support\PackagingAdjuster;
 use App\Support\PurchaseOrderCreator;
 use App\Support\PurchaseOrderWorkbook;
 use Illuminate\Database\QueryException;
@@ -84,8 +85,8 @@ class PoCartController extends Controller
             // "our box" to multiply from, so the supplier's boxes are derived
             // from the piece requirement at checkout.
             $packageSuggestion = $mixed
-                ? \App\Support\PackagingAdjuster::forPieces($requestedPieces, $supplierBox)
-                : \App\Support\PackagingAdjuster::suggestion(
+                ? PackagingAdjuster::forPieces($requestedPieces, $supplierBox)
+                : PackagingAdjuster::suggestion(
                     $itemBox,
                     $supplierBox,
                     (int) $remaining,
@@ -137,6 +138,34 @@ class PoCartController extends Controller
     }
 
     /**
+     * The quantity a cart line starts at and may not exceed, in the unit the
+     * purchase order records: base pieces for mixed-pack lines, the
+     * supplier's boxes when their pack differs from ours, otherwise the
+     * requirement's display units.
+     */
+    private function defaultCartQuantity(QuotationItem $quotationItem): int
+    {
+        $preplistItem = $quotationItem->preplistItem;
+
+        if ($preplistItem === null) {
+            return 0;
+        }
+
+        if ($preplistItem->hasMixedBoxSizes()) {
+            return $preplistItem->remainingPieces();
+        }
+
+        $remaining = $preplistItem->displayQuantity();
+        $suggestion = PackagingAdjuster::suggestion(
+            $preplistItem->boxSize(),
+            $quotationItem->supplier_box_size !== null ? (int) $quotationItem->supplier_box_size : null,
+            $remaining,
+        );
+
+        return $suggestion ? $suggestion['neededBoxes'] : $remaining;
+    }
+
+    /**
      * Add one quoted line, or all awarded lines of a quotation, to the cart.
      */
     public function store(Request $request)
@@ -163,11 +192,11 @@ class PoCartController extends Controller
             return back()->withErrors(['cart' => $error]);
         }
 
-        $remaining = $quotationItem->preplistItem?->displayQuantity() ?? 0;
-        $qty = (int) ($validated['qty'] ?? $remaining);
+        $ceiling = $this->defaultCartQuantity($quotationItem);
+        $qty = (int) ($validated['qty'] ?? $ceiling);
 
-        if ($qty > $remaining) {
-            return back()->withErrors(['cart' => 'Only '.$remaining.' '.($quotationItem->preplistItem?->displayUnit() ?? 'units').' remain for that line.']);
+        if ($qty > $ceiling) {
+            return back()->withErrors(['cart' => 'Only '.$ceiling.' '.($quotationItem->preplistItem?->displayUnit() ?? 'units').' remain for that line.']);
         }
 
         $preplistItemId = $quotationItem->preplistItem?->id;
@@ -234,7 +263,7 @@ class PoCartController extends Controller
         foreach ($quoted as $preplistItemId => $quotes) {
             $best = $quotes->sortBy(fn ($qi) => $qi->effectiveUnitPrice() ?? INF)->first();
             $preplistItem = $best->preplistItem;
-            $remaining = $preplistItem?->remainingQuantity() ?? 0;
+            $remaining = $this->defaultCartQuantity($best);
 
             if ($remaining <= 0) {
                 continue;
@@ -300,7 +329,7 @@ class PoCartController extends Controller
      */
     private function cartLineAllowedMax($itemBox, $supplierBox, int $remaining): int
     {
-        $suggestion = \App\Support\PackagingAdjuster::suggestion(
+        $suggestion = PackagingAdjuster::suggestion(
             $itemBox !== null ? (int) $itemBox : null,
             $supplierBox !== null ? (int) $supplierBox : null,
             $remaining,
@@ -328,7 +357,7 @@ class PoCartController extends Controller
         $itemBox = $preplistItem?->boxSize();
         $supplierBox = $qi?->supplier_box_size !== null ? (int) $qi->supplier_box_size : null;
 
-        $suggestion = \App\Support\PackagingAdjuster::suggestion($itemBox, $supplierBox, $remaining);
+        $suggestion = PackagingAdjuster::suggestion($itemBox, $supplierBox, $remaining);
 
         return $suggestion ? $suggestion['neededBoxes'] : $remaining;
     }
@@ -466,7 +495,7 @@ class PoCartController extends Controller
                 $supplierBox = $qi->supplier_box_size !== null
                     ? (int) $qi->supplier_box_size
                     : null;
-                $max = \App\Support\PackagingAdjuster::suggestion($itemBox, $supplierBox, (int) $remaining);
+                $max = PackagingAdjuster::suggestion($itemBox, $supplierBox, (int) $remaining);
 
                 $remainingByPreplistItem[$qi->preplist_item_id] = $max
                     ? $max['neededBoxes']
@@ -526,7 +555,7 @@ class PoCartController extends Controller
                             : $cartItem->qty;
                         $pack = $supplierBox > 0 ? $supplierBox : null;
                     } else {
-                        $pack = $itemBox > 0 && $supplierBox > 0 ? $supplierBox : null;
+                        $pack = $supplierBox > 0 ? $supplierBox : null;
 
                         if ($itemBox <= 0 && $supplierBox > 0) {
                             $qty = (int) ceil($cartItem->qty / $supplierBox);
@@ -625,7 +654,7 @@ class PoCartController extends Controller
 
             PoCartItem::query()->updateOrCreate(
                 ['user_id' => $request->user()->id, 'quotation_item_id' => $quotationItem->id],
-                ['qty' => $quotationItem->preplistItem->remainingQuantity() ?? 1],
+                ['qty' => $this->defaultCartQuantity($quotationItem)],
             );
             $added++;
         }
