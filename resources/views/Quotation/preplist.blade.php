@@ -149,7 +149,7 @@
                         <p class="mt-0.5 text-[11px] text-gray-500">No priced quotes yet</p>
                     @endif
                 </div>
-                <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-[#2a7a94] text-white">
+                <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-50 text-[#2a7a94]">
                     <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 7.5h12l1.5 12.75h-15L6 7.5Zm3 0V6a3 3 0 1 1 6 0v1.5"/>
                     </svg>
@@ -192,8 +192,8 @@
                         <span class="h-2 w-2 rounded-full bg-green-600"></span>
                         Lowest price
                     </span>
-                    <span class="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-2.5 py-1 text-[10px] font-semibold text-[#0e5266] ring-1 ring-teal-200">
-                        <span class="h-2 w-2 rounded-full bg-[#2a7a94]"></span>
+                    <span class="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-2.5 py-1 text-[10px] font-semibold text-violet-800 ring-1 ring-violet-200">
+                        <span class="h-2 w-2 rounded-full bg-violet-600"></span>
                         Longest expiry
                     </span>
                     <button type="button"
@@ -357,7 +357,7 @@
                                                         No expiry stated
                                                     @endif
                                                     @if ($lineIsBestExpiry)
-                                                        <span class="ml-1 inline-flex items-center rounded-full bg-teal-50 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-[#0e5266] ring-1 ring-teal-200">Best expiry</span>
+                                                        <span class="ml-1 inline-flex items-center rounded-full bg-violet-50 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-violet-800 ring-1 ring-violet-200">Best expiry</span>
                                                     @endif
                                                 </p>
 
@@ -697,7 +697,7 @@
             </tbody>
         </table>
 
-        <p style="margin:6pt 0 0; font-size:7pt; color:#666;">✔ = best price (green on screen) or best expiry (teal on screen). Brand and expiry are exactly as the suppliers stated them — verify both before awarding.</p>
+        <p style="margin:6pt 0 0; font-size:7pt; color:#666;">✔ = best price (green on screen) or best expiry (violet on screen). Brand and expiry are exactly as the suppliers stated them — verify both before awarding.</p>
     </div>
 
     {{-- Remove-from-cart confirmation modal --}}
