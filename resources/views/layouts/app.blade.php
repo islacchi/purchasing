@@ -367,6 +367,53 @@
                 @include('partials.toast-setup-reminder')
                 @yield('content')
             </main>
+
+            {{-- A module action POSTs and redirects back, which reloads the page
+                 at the top. Remember the scroll offset before submitting and
+                 restore it right away, before the first paint, so the flash
+                 message does not yank the user away from where they were. --}}
+            <script>
+                (function () {
+                    var main = document.querySelector('main');
+                    if (!main) {
+                        return;
+                    }
+
+                    var key = 'scroll-restore:' + location.pathname + location.search;
+                    var payload = null;
+
+                    try {
+                        var saved = sessionStorage.getItem(key);
+                        if (saved) {
+                            sessionStorage.removeItem(key);
+                            payload = JSON.parse(saved);
+                        }
+                    } catch (e) {
+                        payload = null;
+                    }
+
+                    if (payload && Date.now() - payload.at < 60000) {
+                        var restore = function () { main.scrollTop = payload.top; };
+                        restore();
+                        // Late layout (CDN styles, images) can shift the height;
+                        // re-apply the same offset without animating.
+                        document.addEventListener('DOMContentLoaded', restore, { once: true });
+                        window.addEventListener('load', restore, { once: true });
+                    }
+
+                    document.addEventListener('submit', function (event) {
+                        var form = event.target;
+                        if (!form || String(form.method).toLowerCase() !== 'post') {
+                            return;
+                        }
+                        try {
+                            sessionStorage.setItem(key, JSON.stringify({ top: main.scrollTop, at: Date.now() }));
+                        } catch (e) {
+                            // Storage unavailable: no restore, no failure.
+                        }
+                    }, true);
+                })();
+            </script>
         </div>
 
     </div>
