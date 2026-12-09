@@ -451,6 +451,56 @@ class ProjectTest extends TestCase
         ]);
     }
 
+    public function test_project_update_adds_an_item_alongside_locked_sourced_lines(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity);
+        $projectItem = $this->addItem($project);
+
+        $this->actingAs($user)
+            ->post(route('preplist.store'), [
+                'name' => 'Add-around-locked fixture',
+                'sources' => [$projectItem->id],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($user)
+            ->put(route('projects.update', ['project' => $project->id]), [
+                'procuring_entity_id' => $entity->id,
+                'title' => $project->title,
+                'reference_no' => $project->reference_no,
+                'mode_of_procurement' => $project->mode_of_procurement,
+                'items' => [
+                    [
+                        'description' => 'Mefenamic Capsule - 500mg',
+                        'category' => 'drugs and medicines',
+                        'unit' => 'Box',
+                        'quantity' => 999,
+                        'unit_cost' => 999.00,
+                    ],
+                    [
+                        'description' => 'Paracetamol 500mg tablet',
+                        'category' => 'drugs and medicines',
+                        'unit' => 'Box',
+                        'quantity' => 10,
+                        'unit_cost' => 12.50,
+                        'quoted_price' => 9.75,
+                    ],
+                ],
+            ])
+            ->assertSessionHas('status');
+
+        $lines = $project->fresh()->items()->orderBy('item_no')->get();
+
+        $this->assertCount(2, $lines, 'The new line must be added next to the locked one.');
+        $this->assertSame(50, (int) $lines[0]->quantity, 'The locked sourced line must keep its quantity.');
+        $this->assertSame('Paracetamol 500mg tablet', $lines[1]->item?->name);
+        $this->assertSame(10, (int) $lines[1]->quantity);
+        $this->assertSame(1, (int) $lines[0]->item_no);
+        $this->assertSame(2, (int) $lines[1]->item_no);
+    }
+
     public function test_project_update_refuses_to_remove_a_sourced_line(): void
     {
         $user = $this->admin();
