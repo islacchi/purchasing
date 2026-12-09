@@ -8,12 +8,28 @@
 
 @php
     $peso = fn ($amount) => '₱ '.number_format((float) $amount, 2);
+    $totalItems = $items->count();
+    $supplierCount = $sections->count();
+    $comparisonReady = $sections->isNotEmpty() && $totalPricedLines > 0;
+    $statusLabel = $sections->isEmpty()
+        ? 'No quotations'
+        : ($comparisonReady ? 'Comparison ready' : 'Awaiting quotes');
+    $statusClasses = $sections->isEmpty()
+        ? 'bg-white/10 text-white/70 ring-white/20'
+        : ($comparisonReady
+            ? 'bg-green-400/15 text-green-200 ring-green-400/30'
+            : 'bg-amber-400/15 text-amber-200 ring-amber-400/30');
+    $statusDotClasses = $sections->isEmpty()
+        ? 'bg-white/50'
+        : ($comparisonReady ? 'bg-green-400' : 'bg-amber-300');
+    $unpricedLineCount = max(0, $totalTrackedLines - $totalPricedLines);
+    $panelCount = ($expiryTradeoffs->isNotEmpty() ? 1 : 0) + ($awaitingPrices->isNotEmpty() ? 1 : 0);
 @endphp
 
 @section('content')
 
     {{-- Back to tracker --}}
-    <div class="mb-3 flex items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center justify-between gap-3">
         <a href="{{ route('quotation') }}"
            class="inline-flex items-center gap-2 text-sm font-medium text-gray-600 transition-colors hover:text-[#2a7a94]">
             <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -21,375 +37,608 @@
             </svg>
             Back to tracker
         </a>
-
-        <button type="button" id="preplistPrintBtn"
-                class="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50"
-                title="Print an officio landscape sheet with the full comparison">
-            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 9V4a1 1 0 011-1h10a1 1 0 011 1v5M6 17h12M6 13H4a2 2 0 01-2-2v-3a2 2 0 012-2h16a2 2 0 012 2v3a2 2 0 01-2 2h-2m-12 0v6a1 1 0 001 1h10a1 1 0 001-1v-6"/>
-            </svg>
-            Print comparison
-        </button>
     </div>
 
-    {{-- Banner: PREPLIST DETAILS --}}
-    <div class="mb-6 overflow-hidden rounded-lg border border-gray-200 bg-[#0e5266] shadow-sm">
-        <div class="px-6 py-5 text-center">
-            <h1 class="text-xs font-bold uppercase tracking-widest text-white/70">Preplist details</h1>
-            <p class="mt-1 text-xl font-bold text-white">{{ $preplist->name }}</p>
-            <p class="mt-0.5 text-xs text-white/60">{{ $preplist->reference_no }}</p>
+    {{-- Page header --}}
+    <section class="mt-3 overflow-hidden rounded-xl border border-[#0e5266] bg-white shadow-md">
+        <div class="flex flex-col gap-4 bg-[#0e5266] px-6 py-5 lg:flex-row lg:items-center lg:justify-between">
+            <div class="min-w-0">
+                <p class="text-[10px] font-bold uppercase tracking-[0.2em] text-teal-300">Quotation · Preplist details</p>
+                <div class="mt-1 flex flex-wrap items-center gap-3">
+                    <h2 class="text-[26px] font-bold leading-tight tracking-tight text-white">{{ $preplist->name }}</h2>
+                    <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide ring-1 {{ $statusClasses }}">
+                        <span class="h-1.5 w-1.5 rounded-full {{ $statusDotClasses }}"></span>
+                        {{ $statusLabel }}
+                    </span>
+                </div>
+            </div>
+            <div class="flex shrink-0 items-center gap-2">
+                <button type="button" id="preplistPrintBtn"
+                        class="inline-flex items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                        title="Print an officio landscape sheet with the full comparison">
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 9V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v5M6 17h12M6 13H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2m-12 0v6a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-6"/>
+                    </svg>
+                    Print comparison
+                </button>
+            </div>
         </div>
-    </div>
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-6 py-3 text-xs text-gray-500">
+            <span class="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-2.5 py-1 font-medium text-[#0e5266] ring-1 ring-teal-200">
+                <svg class="h-3.5 w-3.5 text-[#2a7a94]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M14.25 3.75H6A2.25 2.25 0 0 0 3.75 6v12A2.25 2.25 0 0 0 6 20.25h12A2.25 2.25 0 0 0 20.25 18V9.75m-6-6v6h6m-6-6 6 6"/>
+                </svg>
+                {{ $preplist->reference_no }}
+            </span>
+            <span class="text-gray-300">·</span>
+            <span>Created {{ $preplist->created_at?->format('M j, Y') ?? '—' }}</span>
+            <span class="text-gray-300">·</span>
+            <span>{{ $supplierCount }} supplier{{ $supplierCount === 1 ? '' : 's' }}</span>
+            <span class="text-gray-300">·</span>
+            <span>{{ $totalItems }} item{{ $totalItems === 1 ? '' : 's' }}</span>
+        </div>
+    </section>
 
-    {{-- Quotation columns: one per supplier --}}
-    @if (empty($sections))
-        <div class="rounded-lg border border-dashed border-gray-300 bg-white px-6 py-12 text-center">
-            <p class="text-sm font-semibold text-gray-700">No quotations yet for this prep list.</p>
+    {{-- KPI strip --}}
+    <section class="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <div class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <p class="text-[10px] font-bold uppercase tracking-widest text-gray-400">Items</p>
+                    <p class="mt-1 text-2xl font-bold tabular-nums text-gray-900">{{ $totalItems }}</p>
+                    <p class="mt-0.5 text-[11px] text-gray-500">All lines in this prep list</p>
+                </div>
+                <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-50 text-[#2a7a94]">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 3.75h6A1.5 1.5 0 0 1 16.5 5.25v.75H18A2.25 2.25 0 0 1 20.25 8.25v10.5A2.25 2.25 0 0 1 18 21H6a2.25 2.25 0 0 1-2.25-2.25V8.25A2.25 2.25 0 0 1 6 6h1.5v-.75A1.5 1.5 0 0 1 9 3.75Z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8.25 11.25h7.5m-7.5 3.75h7.5m-7.5 3h4.5"/>
+                    </svg>
+                </span>
+            </div>
+        </div>
+
+        <div class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <p class="text-[10px] font-bold uppercase tracking-widest text-gray-400">Suppliers</p>
+                    <p class="mt-1 text-2xl font-bold tabular-nums text-gray-900">{{ $supplierCount }}</p>
+                    <p class="mt-0.5 text-[11px] text-gray-500">{{ $suppliersWithPrices }} have priced lines</p>
+                </div>
+                <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-50 text-sky-700">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3.75 20.25h16.5M5.25 20.25V6L12 3.75 18.75 6v14.25M9 9h.008M15 9h.008M9 12.75h.008M15 12.75h.008M9 16.5h.008M15 16.5h.008M12 20.25v-3.75"/>
+                    </svg>
+                </span>
+            </div>
+        </div>
+
+        <div class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <p class="text-[10px] font-bold uppercase tracking-widest text-gray-400">Priced lines</p>
+                    <p class="mt-1 text-2xl font-bold tabular-nums text-gray-900">{{ $totalPricedLines }} <span class="text-base font-semibold text-gray-400">/ {{ $totalTrackedLines }}</span></p>
+                    @if ($unpricedLineCount > 0)
+                        <p class="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-amber-700">
+                            <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span>
+                            {{ $unpricedLineCount }} still awaiting prices
+                        </p>
+                    @else
+                        <p class="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-green-700">
+                            <span class="h-1.5 w-1.5 rounded-full bg-green-600"></span>
+                            All tracked lines priced
+                        </p>
+                    @endif
+                </div>
+                <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-50 text-amber-700">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 9v3.75m0 3.75h.008M10.34 3.75l-8.4 14.55A1.5 1.5 0 0 0 3.24 20.6h17.52a1.5 1.5 0 0 0 1.3-2.3L13.66 3.75a1.5 1.5 0 0 0-2.6 0Z"/>
+                    </svg>
+                </span>
+            </div>
+        </div>
+
+        <div class="rounded-xl border border-[#0e5266] bg-[#0e5266] p-4 shadow-md">
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <p class="text-[10px] font-bold uppercase tracking-widest text-teal-200">Best-price basket</p>
+                    @if ($basketItemCount > 0)
+                        <p class="mt-1 text-2xl font-bold tabular-nums text-white">{{ $peso($basketTotal) }}</p>
+                        <p class="mt-0.5 text-[11px] text-teal-100/80">Across {{ $basketSupplierCount }} supplier{{ $basketSupplierCount === 1 ? '' : 's' }} · {{ $basketItemCount }} of {{ $totalItems }} items</p>
+                    @else
+                        <p class="mt-1 text-2xl font-bold tabular-nums text-white/50">—</p>
+                        <p class="mt-0.5 text-[11px] text-teal-100/80">No priced quotes yet</p>
+                    @endif
+                </div>
+                <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-white">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 7.5h12l1.5 12.75h-15L6 7.5Zm3 0V6a3 3 0 1 1 6 0v1.5"/>
+                    </svg>
+                </span>
+            </div>
+        </div>
+    </section>
+
+    @if ($sections->isEmpty())
+        {{-- No quotations --}}
+        <div class="mt-4 overflow-hidden rounded-xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center shadow-sm">
+            <span class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 text-gray-400">
+                <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M14.25 3.75H6A2.25 2.25 0 0 0 3.75 6v12A2.25 2.25 0 0 0 6 20.25h12A2.25 2.25 0 0 0 20.25 18V9.75m-6-6v6h6m-6-6 6 6"/>
+                </svg>
+            </span>
+            <p class="mt-3 text-sm font-semibold text-gray-700">No quotations yet for this prep list.</p>
             <p class="mt-1 text-xs text-gray-500">Generate the RFQ from the prep list, then come back once suppliers reply.</p>
+            <div class="mt-4 flex flex-wrap justify-center gap-2">
+                <a href="{{ route('quotation') }}"
+                   class="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50">
+                    Back to tracker
+                </a>
+                <a href="{{ route('preplist.show', ['preplist' => $preplist->id]) }}"
+                   class="inline-flex items-center gap-2 rounded-lg bg-[#2a7a94] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#236b80]">
+                    Open prep list
+                </a>
+            </div>
         </div>
     @else
-        <div class="mb-6">
-            <p class="mb-3 text-[11px] text-gray-500">
-                <span class="mr-3 inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-green-600"></span><span class="font-semibold text-green-800">Best price</span></span>
-                <span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-[#2a7a94]"></span><span class="font-semibold text-[#0e5266]">Best expiry</span></span>
-                <span class="ml-3 inline-flex items-center gap-1.5"><span class="h-2.5 w-4 rounded-sm ring-1 ring-green-300 bg-[linear-gradient(90deg,#bbf7d0,#99f6e4)]"></span><span class="font-semibold text-green-800">Best price + expiry</span> row</span>
-                <span class="ml-2 text-gray-400">Highlighted per item across supplier columns.</span>
-            </p>
-            <div class="grid gap-4" style="grid-template-columns: repeat({{ count($sections) }}, minmax(min-content, 1fr));">
-                @foreach ($sections as $section)
-                    @php
-                        $quotation = $section['quotation'];
-                        $quoted = $section['quoted'];
-                    @endphp
-                    <div class="flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
-                        <div class="border-b border-gray-100 px-5 py-3">
-                            <h2 class="text-sm font-bold uppercase tracking-wider text-gray-700">Quotation by {{ $section['supplier'] }}</h2>
-                            <p class="mt-0.5 text-xs text-gray-400">
-                                {{ $section['rfq_number'] }}
-                                @if ($quoted > 0)
-                                    · <span class="text-blue-600">Quoted</span>
-                                @else
-                                    · <span class="text-gray-400">Awaiting quote</span>
-                                @endif
-                            </p>
-                        </div>
+        {{-- Supplier comparison board --}}
+        <section class="mt-4 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+            <div class="flex flex-col gap-3 border-b border-gray-200 px-5 py-4 xl:flex-row xl:items-center xl:justify-between">
+                <div>
+                    <h3 class="text-sm font-bold text-gray-900">Supplier comparison</h3>
+                    <p class="mt-0.5 text-[11px] text-gray-500">Prices per smallest unit; totals cover the remaining quantity.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-2.5 py-1 text-[10px] font-semibold text-green-800 ring-1 ring-green-200">
+                        <span class="h-2 w-2 rounded-full bg-green-600"></span>
+                        Lowest price
+                    </span>
+                    <span class="inline-flex items-center gap-1.5 rounded-full bg-violet-50 px-2.5 py-1 text-[10px] font-semibold text-violet-800 ring-1 ring-violet-200">
+                        <span class="h-2 w-2 rounded-full bg-violet-600"></span>
+                        Longest expiry
+                    </span>
+                    <button type="button"
+                            class="flex h-7 w-7 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
+                            aria-label="How prices are compared"
+                            title="Quoted box price divided by the supplier's box size, so different packs compare fairly.">
+                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 10.5v5.25M12 7.5h.008"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
 
-                        <div class="flex-1 divide-y divide-gray-100 px-5 py-3">
-                            @foreach ($items as $preplistItem)
-                                @continue(! in_array((int) $preplistItem->id, $section['tracked_item_ids'], true))
+            <div class="max-h-[72vh] overflow-auto">
+                <table class="w-full border-separate border-spacing-0 text-left" style="min-width: {{ 292 + ($sections->count() * 230) }}px">
+                    <caption class="sr-only">Quotation comparison for {{ $preplist->name }}: items by supplier with best price and best expiry</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col" class="sticky left-0 top-0 z-30 w-[292px] min-w-[292px] border-b border-r border-gray-200 bg-gray-50 px-5 py-4 align-top">
+                                <p class="text-[10px] font-bold uppercase tracking-widest text-gray-400">Item / requested</p>
+                                <p class="mt-1 text-[11px] font-medium text-gray-500">Aligned across every supplier</p>
+                            </th>
+                            @foreach ($sections as $section)
                                 @php
-                                    $line = $section['lines'][$preplistItem->id] ?? null;
-                                    $itemName = $preplistItem->item?->name ?? 'Item';
-                                    $unit = $preplistItem->displayUnit();
-                                    $requested = $preplistItem->displayQuantity();
-                                    $itemBox = $preplistItem->boxSize();
-                                    $mixedBoxSizes = $preplistItem->hasMixedBoxSizes();
-                                    $boxSizes = $preplistItem->boxSizes();
-                                    $highlight = $highlights[$preplistItem->id] ?? ['best_price' => null, 'best_expiry' => null];
-                                    $lineIsBestPrice = $line !== null
-                                        && $line['effective_unit_price'] !== null
-                                        && $highlight['best_price'] !== null
-                                        && abs((float) $line['effective_unit_price'] - $highlight['best_price']) < 0.0001;
-                                    $lineIsBestExpiry = $line !== null
-                                        && $line['expiry'] !== null
-                                        && $highlight['best_expiry'] !== null
-                                        && $line['expiry'] === $highlight['best_expiry'];
-                                    $lineIsDoubleBest = $lineIsBestPrice && $lineIsBestExpiry;
+                                    $sectionTracked = (int) $section['tracked_count'];
+                                    $sectionPriced = (int) $section['priced'];
+                                    $sectionProgress = $sectionTracked > 0 ? min(100, round(($sectionPriced / $sectionTracked) * 100)) : 0;
                                 @endphp
-                                <div class="flex items-start justify-between gap-3 py-3 text-sm @if ($lineIsDoubleBest) -mx-2 rounded-md px-2 ring-1 ring-green-200 bg-[linear-gradient(90deg,#ecfdf3_0%,#f0fdfa_100%)] @endif">
-                                    <div class="min-w-0 break-words">
-                                        <p class="text-gray-900"><span class="font-medium">{{ $itemName }}</span>
-                                            <span class="text-xs text-gray-500"> · {{ $requested }} {{ $unit }}</span>
-                                            @if ($mixedBoxSizes)
-                                                <span class="block text-[10px] font-medium text-amber-700">Mixed packs ({{ implode(' / ', $boxSizes) }}) — total {{ number_format($requested) }} pcs</span>
-                                            @endif
-                                            @if ($line && ($line['supplier_box_size'] ?? null) && ($itemBox !== null || $mixedBoxSizes) && $line['supplier_box_size'] !== $itemBox)
-                                                <span class="block text-[10px] font-medium text-amber-700">{{ $line['supplier_box_size'] }}/box; needs {{ $line['needed_their_boxes'] }} their boxes for {{ number_format($requested) }} {{ $unit }} req.</span>
-                                            @endif
-                                        </p>
-                                        @if ($line && $line['unit_price'] !== null)
-                                            <p class="mt-0.5 text-xs text-gray-500">
-                                                {{ $line['brand'] ?: '—' }}
-                                                @if ($line['expiry_label'])
-                                                    ·
-                                                    @if ($lineIsBestExpiry)
-                                                        <span class="font-bold text-[#0e5266]">Exp. {{ $line['expiry_label'] }}</span>
-                                                        <span class="ml-0.5 inline-flex items-center rounded-full bg-[#2a7a94] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">Best expiry</span>
-                                                    @else
-                                                        Exp. {{ $line['expiry_label'] }}
-                                                    @endif
-                                                @endif
-                                            </p>
-                                            @if ($itemBox || $mixedBoxSizes)
-                                                <p class="mt-0.5 text-[10px] font-medium text-gray-400">
-                                                    @if ($mixedBoxSizes)
-                                                        Req: Mixed packs ({{ implode(' / ', $boxSizes) }})
-                                                    @elseif ($itemBox)
-                                                        Req: Box of {{ $itemBox }}
-                                                    @endif
-                                                    @if (($line['supplier_box_size'] ?? null))
-                                                        <span class="ml-1 rounded bg-amber-50 px-1 py-0.5 font-semibold text-amber-700">Supplier: Box of {{ $line['supplier_box_size'] }}</span>
-                                                    @elseif ($itemBox || $mixedBoxSizes)
-                                                        <span class="ml-1 text-gray-300">· pack not stated</span>
-                                                    @endif
-                                                </p>
-                                            @endif
-                                        @endif
+                                <th scope="col" class="sticky top-0 z-20 min-w-[230px] border-b border-gray-200 bg-gray-50 px-4 py-3 align-top">
+                                    <div class="flex items-start justify-between gap-2">
+                                        <div class="min-w-0">
+                                            <p class="truncate text-[12px] font-bold uppercase tracking-wider text-gray-800" title="{{ $section['supplier'] }}">{{ $section['supplier'] }}</p>
+                                            <p class="mt-0.5 text-[10px] font-medium text-gray-400">{{ $section['rfq_number'] }}</p>
+                                        </div>
+                                        <span class="shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide ring-1 {{ $sectionPriced > 0 ? 'bg-green-50 text-green-700 ring-green-200' : 'bg-gray-100 text-gray-500 ring-gray-200' }}">
+                                            {{ $sectionPriced > 0 ? 'Quoted' : 'Awaiting quote' }}
+                                        </span>
                                     </div>
+                                    <div class="mt-2.5 flex items-center gap-2">
+                                        <div class="h-1 flex-1 overflow-hidden rounded-full bg-gray-200">
+                                            <div class="h-full rounded-full {{ $sectionPriced >= $sectionTracked && $sectionTracked > 0 ? 'bg-[#2a7a94]' : 'bg-amber-400' }}" style="width: {{ $sectionProgress }}%"></div>
+                                        </div>
+                                        <span class="text-[10px] font-semibold tabular-nums {{ $sectionPriced >= $sectionTracked && $sectionTracked > 0 ? 'text-gray-500' : 'text-amber-700' }}">{{ $sectionPriced }}/{{ $sectionTracked }}</span>
+                                    </div>
+                                </th>
+                            @endforeach
+                        </tr>
+                    </thead>
 
-                                    @if ($line && $line['unit_price'] !== null)
-                                        @php
-                                            $lineInCart = in_array($line['id'], $cartQuoteItemIds ?? [], true);
-                                            $linePreplistItemId = $preplistItem->id;
-                                            $otherSupplierHolds = ! $lineInCart && in_array($linePreplistItemId, $cartPreplistIds ?? [], true);
-                                            $otherSupplierName = $otherSupplierHolds ? ($cartPreplistSupplier[$linePreplistItemId] ?? 'that supplier') : null;
-                                        @endphp
-                                        <div class="flex shrink-0 flex-col items-end gap-0.5">
-                                            <div class="flex items-center gap-2">
-                                                <p class="whitespace-nowrap text-sm {{ $lineIsBestPrice ? 'font-bold text-green-800' : 'font-semibold text-gray-900' }}">{{ $peso($line['unit_price']) }}
-                                                @if (abs((float) $line['effective_unit_price'] - (float) $line['unit_price']) > 0.004)
-                                                    <span class="block text-[10px] font-medium text-gray-400" title="Unit price ÷ box size — the per-smallest-unit cost used for comparing suppliers">≈ {{ $peso($line['effective_unit_price']) }} / small unit</span>
-                                                @endif
+                    <tbody>
+                        @foreach ($items as $preplistItem)
+                            @php
+                                $itemName = $preplistItem->item?->name ?? 'Item';
+                                $requested = $preplistItem->displayQuantity();
+                                $unit = $preplistItem->displayUnit();
+                                $itemBox = $preplistItem->boxSize();
+                                $mixedBoxSizes = $preplistItem->hasMixedBoxSizes();
+                                $boxSizes = $preplistItem->boxSizes();
+                                $suggestion = $suggestionsByItem->get($preplistItem->id);
+                                $itemHighlight = $highlights[$preplistItem->id] ?? ['best_price' => null, 'best_expiry' => null];
+                                $remainingPieces = $preplistItem->remainingPieces();
+                            @endphp
+                            <tr id="item-{{ $preplistItem->id }}" class="group" data-item-row>
+                                <th scope="row" class="sticky left-0 z-10 w-[292px] min-w-[292px] border-b border-r border-gray-100 bg-white px-5 py-4 text-left align-top group-hover:bg-gray-50">
+                                    <p class="text-sm font-semibold leading-snug text-gray-900">{{ $itemName }}</p>
+                                    <p class="mt-1 text-[11px] text-gray-500">
+                                        {{ $requested }} {{ $unit }}
+                                        @if ($mixedBoxSizes)
+                                            <span class="text-gray-300">·</span> Mixed packs ({{ implode(' / ', $boxSizes) }})
+                                        @elseif ($itemBox)
+                                            <span class="text-gray-300">·</span> Box of {{ $itemBox }}
+                                        @endif
+                                    </p>
+                                    @if ($suggestion && $suggestion['winner'])
+                                        <div class="mt-2.5 inline-flex max-w-full items-center gap-1.5 rounded-md bg-teal-50 px-2 py-1 text-[10px] font-semibold text-[#0e5266] ring-1 ring-teal-100" title="Suggested supplier: {{ $suggestion['winner']['supplier'] }} ({{ $suggestion['winner']['rfq_number'] }})">
+                                            <svg class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v3.75M12 17.25V21M3 12h3.75M17.25 12H21M5.64 5.64l2.65 2.65m7.42 7.42 2.65 2.65m0-13.37-2.65 2.65M8.29 15.71l-2.65 2.65"/>
+                                            </svg>
+                                            <span class="truncate">Suggested: {{ $suggestion['winner']['supplier'] }}</span>
+                                        </div>
+                                        @if (! is_null($suggestion['saving_per_piece']) && $suggestion['saving_per_piece'] > 0.0001)
+                                            <p class="mt-1 text-[10px] font-medium text-green-700">
+                                                Saves {{ $suggestion['saving_per_piece'] >= 0.01 ? $peso($suggestion['saving_per_piece']) : '< ₱ 0.01' }} / {{ $unit }} vs next best
+                                            </p>
+                                        @endif
+                                    @else
+                                        <div class="mt-2.5 inline-flex items-center gap-1.5 rounded-md bg-gray-100 px-2 py-1 text-[10px] font-semibold text-gray-500 ring-1 ring-gray-200">
+                                            No priced quote
+                                        </div>
+                                    @endif
+                                </th>
+
+                                @foreach ($sections as $section)
+                                    @php
+                                        $line = $section['lines'][$preplistItem->id] ?? null;
+                                        $tracked = in_array((int) $preplistItem->id, $section['tracked_item_ids'], true);
+                                        $hasPrice = $line !== null && $line['unit_price'] !== null;
+                                        $lineIsBestPrice = $hasPrice
+                                            && $itemHighlight['best_price'] !== null
+                                            && abs((float) $line['effective_unit_price'] - (float) $itemHighlight['best_price']) < 0.0001;
+                                        $lineIsBestExpiry = $hasPrice
+                                            && $line['expiry'] !== null
+                                            && $itemHighlight['best_expiry'] !== null
+                                            && $line['expiry'] === $itemHighlight['best_expiry'];
+                                        $linePremium = $hasPrice && ! $lineIsBestPrice && $itemHighlight['best_price'] !== null
+                                            ? (float) $line['effective_unit_price'] - (float) $itemHighlight['best_price']
+                                            : 0.0;
+                                        $linePremiumPct = $linePremium > 0 && (float) $itemHighlight['best_price'] > 0
+                                            ? ($linePremium / (float) $itemHighlight['best_price']) * 100
+                                            : 0.0;
+                                        $supplierBox = $line['supplier_box_size'] ?? null;
+                                        $packBox = $supplierBox ?? ($line['item_box_size'] ?? null);
+                                        $packLabel = $packBox ? 'box of '.$packBox : 'unit';
+                                        $boxMismatch = $hasPrice
+                                            && $supplierBox !== null
+                                            && $line['item_box_size'] !== null
+                                            && $supplierBox !== $line['item_box_size'];
+                                        $lineInCart = $hasPrice && in_array($line['id'], $cartQuoteItemIds ?? [], true);
+                                        $otherSupplierHolds = $hasPrice && ! $lineInCart && in_array($preplistItem->id, $cartPreplistIds ?? [], true);
+                                        $otherSupplierName = $otherSupplierHolds ? ($cartPreplistSupplier[$preplistItem->id] ?? 'that supplier') : null;
+                                    @endphp
+
+                                    @if (! $tracked)
+                                        <td class="border-b border-gray-100 bg-white px-4 py-4 align-top group-hover:bg-gray-50">
+                                            <div class="flex flex-col items-start justify-center">
+                                                <p class="text-lg font-light text-gray-300">—</p>
+                                                <p class="mt-1 text-[10px] font-medium text-gray-400" title="This supplier did not include the item in its RFQ">Not in this RFQ</p>
+                                            </div>
+                                        </td>
+                                    @elseif (! $hasPrice)
+                                        <td data-gap class="border-b border-gray-100 bg-white px-4 py-4 align-top group-hover:bg-gray-50">
+                                            <div class="flex flex-col items-start justify-center">
+                                                <p class="text-lg font-light text-gray-300">—</p>
+                                                <p class="mt-1 text-[10px] font-medium text-gray-400" title="Awaiting this supplier's price">No price</p>
+                                            </div>
+                                        </td>
+                                    @else
+                                        <td class="tabular-nums border-b px-4 py-4 align-top {{ $lineIsBestPrice ? 'border-green-100 bg-green-50/70 group-hover:bg-green-50' : 'border-gray-100 bg-white group-hover:bg-gray-50' }}">
+                                            <div class="flex flex-col">
+                                                <div class="flex items-start justify-between gap-2">
+                                                    <div>
+                                                        <p class="text-[15px] font-bold {{ $lineIsBestPrice ? 'text-green-800' : 'text-gray-900' }}">
+                                                            {{ $peso($line['effective_unit_price']) }}
+                                                            <span class="text-[10px] font-semibold {{ $lineIsBestPrice ? 'text-green-700/70' : 'text-gray-400' }}">/ {{ $unit }}</span>
+                                                        </p>
+                                                        <p class="mt-0.5 text-[10px] text-gray-500">
+                                                            {{ $peso($line['unit_price']) }} <span class="text-gray-400">/ {{ $packLabel }}</span>
+                                                        </p>
+                                                    </div>
                                                     @if ($lineIsBestPrice)
-                                                        <span class="ml-0.5 inline-flex items-center rounded-full bg-green-600 px-1.5 py-0.5 align-middle text-[10px] font-semibold uppercase tracking-wide text-white">Best price</span>
+                                                        <span class="shrink-0 rounded-full bg-green-600 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">Best price</span>
+                                                    @endif
+                                                </div>
+
+                                                <p class="mt-1.5 text-[10px] text-gray-500">
+                                                    {{ $line['brand'] ?: '—' }}
+                                                    <span class="text-gray-300">·</span>
+                                                    @if ($line['expiry_label'])
+                                                        Exp. {{ $line['expiry_label'] }}
+                                                    @else
+                                                        No expiry stated
+                                                    @endif
+                                                    @if ($lineIsBestExpiry)
+                                                        <span class="ml-1 inline-flex items-center rounded-full bg-violet-50 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-violet-800 ring-1 ring-violet-200">Best expiry</span>
                                                     @endif
                                                 </p>
-                                            @if ($lineInCart)
-                                                <button type="button"
-                                                        data-cart-remove-open
-                                                        data-item-name="{{ $itemName }}"
-                                                        data-supplier="{{ $section['supplier'] }}"
-                                                        data-cart-item-id="{{ $cartLineIdByQuoteItem[$line['id']] ?? '' }}"
-                                                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-teal-600 text-white transition-colors hover:bg-teal-700"
-                                                        title="In your cart from {{ $section['supplier'] }} — click to remove"
-                                                        aria-label="Remove {{ $itemName }} from cart">
-                                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
-                                                    </svg>
-                                                </button>
-                                            @elseif (($line['on_po'] ?? false) === true)
-                                                <button type="button" disabled
-                                                        title="Already on a purchase order — cannot add"
-                                                        aria-label="{{ $itemName }} from {{ $section['supplier'] }} is already on a purchase order"
-                                                        class="inline-flex h-8 w-8 cursor-not-allowed items-center justify-center rounded-lg bg-gray-100 text-gray-300">
-                                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                                                    </svg>
-                                                </button>
-                                            @elseif ($requested <= 0)
-                                                <button type="button" disabled
-                                                        title="Fully covered by on-hand stock — nothing to order"
-                                                        aria-label="{{ $itemName }} fully covered by on-hand stock"
-                                                        class="inline-flex h-8 w-8 cursor-not-allowed items-center justify-center rounded-lg bg-gray-100 text-gray-300">
-                                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0 0l-8-4m8 4V11M4 7l8 4m-8-4v10l8 4m0-10L4 7"/>
-                                                    </svg>
-                                                </button>
-                                            @elseif ($otherSupplierHolds)
-                                                <button type="button"
-                                                        data-swap-open
-                                                        data-item-name="{{ $itemName }}"
-                                                        data-price="{{ $peso($line['unit_price']) }}"
-                                                        data-from-supplier="{{ $otherSupplierName }}"
-                                                        data-to-supplier="{{ $section['supplier'] }}"
-                                                        data-quotation-item-id="{{ $line['id'] }}"
-                                                        title="In your cart from {{ $otherSupplierName }} — click to switch to {{ $section['supplier'] }}"
-                                                        aria-label="Switch {{ $itemName }} from {{ $otherSupplierName }} to {{ $section['supplier'] }}"
-                                                        class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600 ring-1 ring-amber-200 transition-colors hover:bg-amber-100">
-                                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 4L3 8l4 4M3 8h13m4 8l-4-4m4 4l-4 4M21 16H8"/>
-                                                    </svg>
-                                                </button>
-                                            @else
-                                                <form method="POST" action="{{ route('po-cart.add') }}">
-                                                    @csrf
-                                                    <input type="hidden" name="quotation_item_id" value="{{ $line['id'] }}">
-                                                    <button type="submit"
-                                                            title="Add {{ $itemName }} at {{ $section['supplier'] }}'s price to your PO cart"
-                                                            aria-label="Add {{ $itemName }} from {{ $section['supplier'] }} to the PO cart"
-                                                            class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#2a7a94] text-white transition-colors hover:bg-[#236b80]">
-                                                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 3h2l.4 2M7 13h10l4-8H5.4m1.6 10a2 2 0 100 4m8-4a2 2 0 100 4M8 13h8"/>
-                                                        </svg>
-                                                    </button>
-                                                </form>
-                                            @endif
-                                            </div>
-                                            @unless ($lineIsBestPrice)
-                                                @php
-                                                    $bestPrice = $highlight['best_price'] ?? 0.0;
-                                                    $premium = (float) $line['unit_price'] - $bestPrice;
-                                                    $premiumPct = $bestPrice > 0 ? ($premium / $bestPrice) * 100 : 0.0;
-                                                @endphp
-                                                @if ($premium > 0.004)
-                                                    <p class="whitespace-nowrap text-[10px] font-semibold {{ $premiumPct > 10 ? 'text-red-600' : 'text-amber-600' }}"
-                                                       title="Over the cheapest quote for this item">
-                                                        +{{ $peso($premium) }} (+{{ number_format($premiumPct, 1) }}%)
+
+                                                @if ($boxMismatch)
+                                                    <p class="mt-1 text-[10px] font-medium text-amber-700">
+                                                        Supplier box of {{ $supplierBox }} · {{ number_format($line['needed_their_boxes']) }} boxes needed
+                                                    </p>
+                                                @elseif ($line['mixed_box_sizes'])
+                                                    <p class="mt-1 text-[10px] font-medium text-amber-700">
+                                                        Mixed source packs · {{ number_format($line['needed_their_boxes']) }} boxes needed
                                                     </p>
                                                 @endif
-                                            @endunless
-                                        </div>
-                                    @else
-                                        <span class="shrink-0 text-sm text-gray-400">-</span>
+
+                                                <p class="mt-0.5 text-[10px] text-gray-400">
+                                                    {{ number_format($line['needed_their_boxes']) }} × {{ $peso($line['unit_price']) }}
+                                                    ≈ <span class="font-semibold text-gray-600">{{ $peso($line['effective_total']) }}</span>
+                                                </p>
+
+                                                <div class="mt-1 flex items-center justify-between gap-2">
+                                                    <div class="min-w-0">
+                                                        @if ($lineIsBestPrice)
+                                                            <p class="text-[10px] font-semibold text-green-700">Lowest per-{{ $unit }} price</p>
+                                                        @elseif ($linePremium > 0.004)
+                                                            <p class="text-[10px] font-semibold {{ $linePremiumPct > 10 ? 'text-red-600' : 'text-amber-700' }}">
+                                                                +{{ $peso($linePremium) }} / {{ $unit }} (+{{ number_format($linePremiumPct, 1) }}%)
+                                                            </p>
+                                                        @else
+                                                            <p class="text-[10px] font-semibold text-gray-400">Matches the best price</p>
+                                                        @endif
+                                                    </div>
+                                                    <div class="flex shrink-0 items-center gap-1">
+                                                        @if ($lineInCart)
+                                                            <span class="inline-flex items-center gap-1 rounded-md bg-green-50 px-2 py-1.5 text-[10px] font-semibold text-green-700 ring-1 ring-green-200">
+                                                                <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="m4.5 12.75 6 6 9-13.5"/>
+                                                                </svg>
+                                                                In cart
+                                                            </span>
+                                                            <button type="button"
+                                                                    data-cart-remove-open
+                                                                    data-item-name="{{ $itemName }}"
+                                                                    data-supplier="{{ $section['supplier'] }}"
+                                                                    data-cart-item-id="{{ $cartLineIdByQuoteItem[$line['id']] ?? '' }}"
+                                                                    class="flex h-7 w-7 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                                                                    title="In your cart from {{ $section['supplier'] }} — click to remove"
+                                                                    aria-label="Remove {{ $itemName }} from cart">
+                                                                <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 7.5h12m-10.5 0V6A1.5 1.5 0 0 1 9 4.5h6A1.5 1.5 0 0 1 16.5 6v1.5m-9 0v10.5A2.25 2.25 0 0 0 9.75 20.25h4.5A2.25 2.25 0 0 0 16.5 18V7.5M10.5 11.25v5.25m3-5.25v5.25"/>
+                                                                </svg>
+                                                            </button>
+                                                        @elseif (($line['on_po'] ?? false) === true)
+                                                            <span class="inline-flex cursor-not-allowed items-center gap-1 rounded-md bg-gray-100 px-2 py-1.5 text-[10px] font-semibold text-gray-400 ring-1 ring-gray-200" title="Already on a purchase order — cannot add">
+                                                                <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M14.25 3.75H6A2.25 2.25 0 0 0 3.75 6v12A2.25 2.25 0 0 0 6 20.25h12A2.25 2.25 0 0 0 20.25 18V9.75m-6-6v6h6m-6-6 6 6"/>
+                                                                </svg>
+                                                                On PO
+                                                            </span>
+                                                        @elseif ($remainingPieces <= 0)
+                                                            <span class="inline-flex cursor-not-allowed items-center gap-1 rounded-md bg-gray-100 px-2 py-1.5 text-[10px] font-semibold text-gray-400 ring-1 ring-gray-200" title="Fully covered by on-hand stock — nothing to order">
+                                                                <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20.25 7.5 12 3.75 3.75 7.5m16.5 0v9L12 20.25m8.25-12.75L12 11.25m0 9-8.25-4.5v-9m8.25 13.5v-9m-8.25-4.5L12 11.25"/>
+                                                                </svg>
+                                                                Covered
+                                                            </span>
+                                                        @elseif ($otherSupplierHolds)
+                                                            <button type="button"
+                                                                    data-swap-open
+                                                                    data-item-name="{{ $itemName }}"
+                                                                    data-price="{{ $peso($line['unit_price']) }}"
+                                                                    data-from-supplier="{{ $otherSupplierName }}"
+                                                                    data-to-supplier="{{ $section['supplier'] }}"
+                                                                    data-quotation-item-id="{{ $line['id'] }}"
+                                                                    class="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2.5 py-1.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200 transition-colors hover:bg-amber-100"
+                                                                    title="In your cart from {{ $otherSupplierName }} — click to switch to {{ $section['supplier'] }}"
+                                                                    aria-label="Switch {{ $itemName }} from {{ $otherSupplierName }} to {{ $section['supplier'] }}">
+                                                                <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 4.5 3 8.25l4 3.75M3 8.25h13m4 7.5 4 3.75-4 3.75M21 19.5H8"/>
+                                                                </svg>
+                                                                Swap
+                                                            </button>
+                                                        @else
+                                                            <form method="POST" action="{{ route('po-cart.add') }}">
+                                                                @csrf
+                                                                <input type="hidden" name="quotation_item_id" value="{{ $line['id'] }}">
+                                                                <button type="submit"
+                                                                        class="inline-flex items-center gap-1 rounded-md bg-[#2a7a94] px-2.5 py-1.5 text-[10px] font-semibold text-white transition-colors hover:bg-[#236b80]"
+                                                                        title="Add {{ $itemName }} at {{ $section['supplier'] }}'s price to your PO cart"
+                                                                        aria-label="Add {{ $itemName }} from {{ $section['supplier'] }} to the PO cart">
+                                                                    <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 4.5v15m7.5-7.5h-15"/>
+                                                                    </svg>
+                                                                    Add
+                                                                </button>
+                                                            </form>
+                                                        @endif
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </td>
                                     @endif
+                                @endforeach
+                            </tr>
+                        @endforeach
+                    </tbody>
+
+                    <tfoot>
+                        <tr>
+                            <td class="sticky bottom-0 left-0 z-30 w-[292px] min-w-[292px] border-r border-t-2 border-gray-200 bg-gray-50 px-5 py-4 align-top">
+                                <p class="text-[10px] font-bold uppercase tracking-widest text-gray-500">Supplier totals</p>
+                                <p class="mt-1 text-[10px] text-gray-400">Priced lines only</p>
+                            </td>
+                            @foreach ($sections as $section)
+                                <td class="sticky bottom-0 z-20 border-t-2 border-gray-200 bg-gray-50 px-4 py-3.5 align-top">
+                                    <p class="text-sm font-bold tabular-nums text-gray-900">{{ $peso($section['total']) }}</p>
+                                    <p class="mt-0.5 text-[10px] font-medium {{ $section['priced'] < $section['tracked_count'] ? 'text-amber-700' : 'text-gray-500' }}">
+                                        {{ $section['priced'] }} of {{ $section['tracked_count'] }} priced
+                                    </p>
+                                    @if ($section['priced'] > 0)
+                                        <form method="POST" action="{{ route('po-cart.add') }}" class="mt-2">
+                                            @csrf
+                                            <input type="hidden" name="quotation_id" value="{{ $section['quotation']->id }}">
+                                            <button type="submit"
+                                                    class="inline-flex w-full items-center justify-center gap-1 rounded-md border border-[#2a7a94] bg-white px-2.5 py-1.5 text-[10px] font-semibold text-[#0e5266] transition-colors hover:bg-teal-50"
+                                                    title="Add all priced lines from {{ $section['supplier'] }} to the PO cart at remaining quantities">
+                                                <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M2.25 3h2.25l.6 3M6.75 13.5h10.5l4.5-9H4.8m1.95 9a2.25 2.25 0 1 0 4.5 0m-4.5 0h4.5m6 0a2.25 2.25 0 1 0 4.5 0"/>
+                                                </svg>
+                                                Add all
+                                            </button>
+                                        </form>
+                                    @else
+                                        <span class="mt-2 inline-flex w-full cursor-not-allowed items-center justify-center rounded-md bg-gray-100 px-2.5 py-1.5 text-[10px] font-semibold text-gray-400 ring-1 ring-gray-200" title="Nothing to add yet — this supplier hasn't quoted any priced line">
+                                            Nothing to add
+                                        </span>
+                                    @endif
+                                </td>
+                            @endforeach
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </section>
+
+        {{-- Suggested basket strip --}}
+        <section class="mt-4 flex flex-col gap-3 rounded-xl border border-green-200 bg-gradient-to-r from-green-50 via-emerald-50 to-teal-50 px-5 py-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex items-start gap-3">
+                <span class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-green-600 text-white shadow-sm">
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="m4.5 12.75 6 6 9-13.5"/>
+                    </svg>
+                </span>
+                <div>
+                    @if ($basketItemCount > 0)
+                        <p class="text-sm font-bold text-gray-900">Suggested basket: <span class="tabular-nums">{{ $peso($basketTotal) }}</span></p>
+                        <p class="mt-0.5 text-[11px] text-gray-600">
+                            Buy each item from its suggested supplier. This spans
+                            {{ $basketSupplierCount }} supplier{{ $basketSupplierCount === 1 ? '' : 's' }}
+                            and covers {{ $basketItemCount }} of {{ $totalItems }} items.
+                        </p>
+                    @else
+                        <p class="text-sm font-bold text-gray-900">No suggested basket yet</p>
+                        <p class="mt-0.5 text-[11px] text-gray-600">No priced quotes have been submitted for this prep list.</p>
+                    @endif
+                </div>
+            </div>
+            <div class="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+                @if ($unpricedSupplierLines > 0)
+                    <span class="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200">
+                        <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 9v3.75m0 3.75h.008M10.34 3.75l-8.4 14.55A1.5 1.5 0 0 0 3.24 20.6h17.52a1.5 1.5 0 0 0 1.3-2.3L13.66 3.75a1.5 1.5 0 0 0-2.6 0Z"/>
+                        </svg>
+                        {{ $unpricedSupplierLines }} supplier line{{ $unpricedSupplierLines === 1 ? '' : 's' }} still unpriced
+                    </span>
+                    <button type="button" data-gaps-toggle aria-pressed="false"
+                            class="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white/80 px-3 py-1.5 text-[10px] font-semibold text-amber-800 transition-colors hover:bg-amber-50"
+                            title="Hide items that already have a price from every supplier">
+                        <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3.75 4.5h16.5M6 9.75h12M9.75 15h4.5M12 20.25h.008"/>
+                        </svg>
+                        <span data-gaps-label>Show gaps only</span>
+                    </button>
+                @elseif ($totalTrackedLines > 0)
+                    <span class="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 text-[10px] font-semibold text-green-700 ring-1 ring-green-200">
+                        <span class="h-1.5 w-1.5 rounded-full bg-green-600"></span>
+                        All tracked lines priced
+                    </span>
+                @endif
+                @if ($unpricedItemCount > 0)
+                    <span class="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200">
+                        {{ $unpricedItemCount }} item{{ $unpricedItemCount === 1 ? '' : 's' }} without a priced quote
+                    </span>
+                @endif
+                @if ($basketItemCount > 0)
+                    <form method="POST" action="{{ route('po-cart.bulk-add') }}">
+                        @csrf
+                        <input type="hidden" name="preplist_id" value="{{ $preplist->id }}">
+                        <button type="submit"
+                                class="inline-flex items-center gap-1.5 rounded-lg bg-[#0e5266] px-3 py-1.5 text-[10px] font-semibold text-white transition-colors hover:bg-[#0c4757]"
+                                title="Add every item at its suggested supplier to the PO cart, skipping what is already in the cart, on a PO, or covered by stock">
+                            <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M2.25 3h2.25l.6 3M6.75 13.5h10.5l4.5-9H4.8m1.95 9a2.25 2.25 0 1 0 4.5 0m-4.5 0h4.5m6 0a2.25 2.25 0 1 0 4.5 0"/>
+                            </svg>
+                            Add suggested basket
+                        </button>
+                    </form>
+                @endif
+            </div>
+        </section>
+
+        {{-- Expiry trade-offs and missing prices --}}
+        @if ($panelCount > 0)
+            <section class="mt-4 grid gap-4 {{ $panelCount > 1 ? 'xl:grid-cols-2' : '' }}">
+                @if ($expiryTradeoffs->isNotEmpty())
+                    <div class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm {{ $panelCount === 1 ? 'xl:col-span-2' : '' }}">
+                        <div class="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3.5">
+                            <div class="flex items-center gap-2">
+                                <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-50 text-amber-700">
+                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7.5V12l3 1.5"/>
+                                    </svg>
+                                </span>
+                                <h3 class="text-xs font-bold uppercase tracking-wider text-gray-700">Expiry trade-offs</h3>
+                            </div>
+                            <span class="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 ring-1 ring-amber-200">
+                                {{ $expiryTradeoffs->count() }} item{{ $expiryTradeoffs->count() === 1 ? '' : 's' }}
+                            </span>
+                        </div>
+                        <div class="divide-y divide-gray-100">
+                            @foreach ($expiryTradeoffs as $tradeoff)
+                                <a href="#item-{{ $tradeoff['preplist_item']->id }}" class="flex items-start justify-between gap-4 px-5 py-3 transition-colors hover:bg-gray-50">
+                                    <div class="min-w-0">
+                                        <p class="text-sm font-semibold text-gray-900">{{ $tradeoff['name'] }}</p>
+                                        <p class="mt-0.5 text-[11px] leading-relaxed text-gray-500">{{ $tradeoff['expiry_note'] }}</p>
+                                        @if ($tradeoff['winner'])
+                                            <p class="mt-0.5 text-[10px] font-medium text-[#0e5266]">
+                                                Suggested: {{ $tradeoff['winner']['supplier'] }} · {{ $tradeoff['winner']['rfq_number'] }}
+                                            </p>
+                                        @endif
+                                    </div>
+                                    <svg class="mt-1 h-4 w-4 shrink-0 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.5 12h15m0 0-6-6m6 6-6 6"/>
+                                    </svg>
+                                </a>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
+
+                @if ($awaitingPrices->isNotEmpty())
+                    <div id="awaiting-prices" class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm {{ $panelCount === 1 ? 'xl:col-span-2' : '' }}">
+                        <div class="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3.5">
+                            <div class="flex items-center gap-2">
+                                <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-gray-100 text-gray-500">
+                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M14.25 3.75H6A2.25 2.25 0 0 0 3.75 6v12A2.25 2.25 0 0 0 6 20.25h12A2.25 2.25 0 0 0 20.25 18V9.75m-6-6v6h6m-6-6 6 6"/>
+                                    </svg>
+                                </span>
+                                <h3 class="text-xs font-bold uppercase tracking-wider text-gray-700">Awaiting prices</h3>
+                            </div>
+                            <span class="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-600 ring-1 ring-gray-200">
+                                {{ $unpricedSupplierLines }} line{{ $unpricedSupplierLines === 1 ? '' : 's' }}
+                            </span>
+                        </div>
+                        <div class="divide-y divide-gray-100">
+                            @foreach ($awaitingPrices as $gap)
+                                <div class="flex items-start justify-between gap-4 px-5 py-2.5">
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-semibold text-gray-700">
+                                            {{ $gap['supplier'] }}
+                                            <span class="font-normal text-gray-400">· {{ $gap['rfq_number'] }}</span>
+                                        </p>
+                                        <p class="mt-0.5 text-[10px] text-gray-500">Missing: {{ implode(', ', $gap['missing']) }}</p>
+                                    </div>
+                                    <span class="shrink-0 text-[10px] font-semibold tabular-nums text-amber-700">{{ $gap['priced'] }} / {{ $gap['tracked'] }}</span>
                                 </div>
                             @endforeach
                         </div>
-
-                        <div class="border-t border-gray-100 px-5 py-3">
-                            @if ($quoted > 0)
-                                @php
-                                    $unquoted = max(0, $section['tracked_count'] - $quoted);
-                                @endphp
-                                <form method="POST" action="{{ route('po-cart.add') }}">
-                                    @csrf
-                                    <input type="hidden" name="quotation_id" value="{{ $quotation->id }}">
-                                    <button type="submit"
-                                            class="flex w-full items-center justify-center gap-2 rounded-lg bg-[#2a7a94] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#236b80]"
-                                            title="{{ $unquoted > 0
-                                                ? 'Add the '.$quoted.' priced line'.($quoted === 1 ? '' : 's').' from '.$section['supplier'].' — the '.$unquoted.' unpriced line'.($unquoted === 1 ? ' will' : 's will').' be skipped'
-                                                : 'Add all of '.$section['supplier'].'\'s quote to your PO cart at remaining quantities' }}">
-                                        <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 3h2l.4 2M7 13h10l4-8H5.4m1.6 10a2 2 0 100 4m8-4a2 2 0 100 4M8 13h8"/>
-                                        </svg>
-                                        Add {{ $section['supplier'] }} to cart
-                                        @if ($unquoted > 0)
-                                            <span class="font-normal text-white/80">({{ $quoted }}/{{ $section['tracked_count'] }} priced)</span>
-                                        @endif
-                                    </button>
-                                </form>
-                            @else
-                                <span class="block cursor-not-allowed rounded-lg bg-gray-100 px-4 py-2 text-center text-xs font-semibold text-gray-400"
-                                      title="Nothing to add yet — this supplier hasn't quoted any priced line">
-                                    Waiting on {{ $section['supplier'] }}'s quote
-                                </span>
-                            @endif
-                        </div>
-                    </div>
-                @endforeach
-            </div>
-        </div>
-    @endif
-
-    {{-- Suggestion + price matrix --}}
-    @if (! empty($items))
-        <div class="grid gap-6 xl:grid-cols-2">
-            <div class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
-                <div class="border-b border-gray-100 bg-gray-50 px-6 py-4 text-center">
-                    <h2 class="text-xs font-bold uppercase tracking-widest text-gray-600">Suggestion — which supplier to buy per item</h2>
-                </div>
-                <div class="divide-y divide-gray-100">
-                @if ($suggestions->isEmpty())
-                    <div class="px-6 py-8 text-center text-sm text-gray-500">No items to evaluate.</div>
-                @else
-                    @foreach ($suggestions as $suggestion)
-                        <div class="flex flex-wrap items-center justify-between gap-4 px-6 py-3">
-                            <div class="min-w-0">
-                                <p class="break-words text-sm text-gray-900">
-                                    <span class="font-medium">{{ $suggestion['name'] }}</span>
-                                    <span class="text-xs text-gray-500"> · {{ $suggestion['requested'] }} {{ $suggestion['unit'] }}</span>
-                                </p>
-                            </div>
-                            <div class="shrink-0 text-right">
-                                @if ($suggestion['winner'])
-                                    <p class="text-sm font-semibold text-gray-900">{{ $peso($suggestion['winner']['quote']['effective_unit_price'] ?? $suggestion['winner']['quote']['unit_price']) }}
-                                        @if (isset($suggestion['winner']['quote']['effective_unit_price']) && abs((float) $suggestion['winner']['quote']['effective_unit_price'] - (float) $suggestion['winner']['quote']['unit_price']) > 0.004)
-                                            <span class="block text-[10px] font-normal text-gray-400">quoted at {{ $peso($suggestion['winner']['quote']['unit_price']) }}/box</span>
-                                        @endif
-                                    </p>
-                                    <p class="text-xs text-gray-500">
-                                        {{ $suggestion['winner']['supplier'] }}
-                                        @if ($suggestion['winner']['quote']['expiry_label'])
-                                            · Exp. {{ $suggestion['winner']['quote']['expiry_label'] }}
-                                        @else
-                                            · No expiry stated
-                                        @endif
-                                    </p>
-                                    @if (! empty($suggestion['expiry_note']))
-                                        <p class="mt-0.5 text-[11px] font-semibold text-[#0e5266]">{{ $suggestion['expiry_note'] }}</p>
-                                    @endif
-                                @else
-                                    <p class="text-sm text-gray-400">Awaiting quote</p>
-                                @endif
-                            </div>
-                        </div>
-                    @endforeach
-                @endif
-            </div>
-            </div>
-
-            {{-- Price matrix: items × suppliers for this prep list --}}
-            <div class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
-                <div class="border-b border-gray-100 bg-gray-50 px-6 py-4 text-center">
-                    <h2 class="text-xs font-bold uppercase tracking-widest text-gray-600">Price matrix — suppliers side by side</h2>
-                </div>
-                @if (empty($sections))
-                    <div class="px-6 py-10 text-center text-sm text-gray-500">No quotations yet for this prep list.</div>
-                @else
-                    <div class="overflow-x-auto">
-                        <table class="w-full min-w-[480px] text-xs">
-                            <thead>
-                                <tr class="border-b border-gray-200 bg-gray-50 text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                                    <th scope="col" class="sticky left-0 z-10 whitespace-nowrap border-r border-gray-200 bg-gray-50 px-4 py-3 text-left">Item</th>
-                                    @foreach ($sections as $section)
-                                        <th scope="col" class="whitespace-nowrap px-3 py-3 text-center">{{ $section['supplier'] }}</th>
-                                    @endforeach
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-gray-100">
-                                @foreach ($items as $preplistItem)
-                                    @php
-                                        $matrixItemName = $preplistItem->item?->name ?? 'Item';
-                                        $matrixUnit = $preplistItem->displayUnit();
-                                        $matrixQuantity = $preplistItem->displayQuantity();
-                                        $matrixMixed = $preplistItem->hasMixedBoxSizes();
-                                        $matrixHighlight = $highlights[$preplistItem->id] ?? ['best_price' => null, 'best_expiry' => null];
-                                        $matrixBest = $matrixHighlight['best_price'];
-                                    @endphp
-                                    <tr class="transition-colors hover:bg-gray-50">
-                                        <td class="sticky left-0 z-10 border-r border-gray-200 bg-white px-4 py-2.5">
-                                            <p class="font-semibold text-gray-900">{{ $matrixItemName }}</p>
-                                            <p class="text-[10px] text-gray-500">{{ $matrixQuantity }} {{ $matrixUnit }}
-                                                @if ($matrixMixed)
-                                                    · mixed packs
-                                                @endif
-                                            </p>
-                                        </td>
-                                        @foreach ($sections as $section)
-                                            @php
-                                                $cellLine = $section['lines'][$preplistItem->id] ?? null;
-                                                $cellPrice = $cellLine !== null && $cellLine['effective_unit_price'] !== null ? (float) $cellLine['effective_unit_price'] : null;
-                                                $cellIsBest = $cellPrice !== null && $matrixBest !== null && abs($cellPrice - $matrixBest) < 0.0001;
-                                            @endphp
-                                            <td class="px-3 py-2.5 text-center">
-                                                @if ($cellPrice !== null)
-                                                    @if ($cellIsBest)
-                                                        <span class="inline-flex items-center gap-1 rounded-md bg-green-50 px-2 py-1 font-semibold text-green-700">
-                                                            {{ $peso($cellPrice) }}
-                                                            <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="m5 13 4 4L19 7"/>
-                                                            </svg>
-                                                        </span>
-                                                    @else
-                                                        <span class="text-gray-700">{{ $peso($cellPrice) }}</span>
-                                                    @endif
-                                                @else
-                                                    <span class="text-gray-300">—</span>
-                                                @endif
-                                            </td>
-                                        @endforeach
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-3 border-t border-gray-100 px-4 py-2.5 text-[10px] text-gray-500">
-                        <span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded bg-green-100 ring-1 ring-green-300"></span> Lowest price per item</span>
-                        <span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded bg-gray-100 ring-1 ring-gray-200"></span> No quote</span>
                     </div>
                 @endif
-            </div>
-        </div>
+            </section>
+        @endif
     @endif
 
     {{-- Print-only sheet: what window.print() sends to the printer (officio landscape). --}}
@@ -466,7 +715,7 @@
             </tbody>
         </table>
 
-        <p style="margin:6pt 0 0; font-size:7pt; color:#666;">✔ = best price (green on screen) or best expiry (teal on screen). Brand and expiry are exactly as the suppliers stated them — verify both before awarding.</p>
+        <p style="margin:6pt 0 0; font-size:7pt; color:#666;">✔ = best price (green on screen) or best expiry (violet on screen). Brand and expiry are exactly as the suppliers stated them — verify both before awarding.</p>
     </div>
 
     {{-- Remove-from-cart confirmation modal --}}
@@ -538,6 +787,7 @@
     </div>
 
     <style>
+        [data-gaps-toggle][aria-pressed="true"] { background-color: #fef3c7; border-color: #f59e0b; }
         .print-sheet { display: none; }
         @media print {
             /* Officio (8.5 x 13 in), landscape */
@@ -557,6 +807,43 @@
         document.getElementById('preplistPrintBtn')?.addEventListener('click', function () {
             window.print();
         });
+    </script>
+    <script>
+        (function () {
+            var toggle = document.querySelector('[data-gaps-toggle]');
+            if (!toggle) {
+                return;
+            }
+
+            var label = toggle.querySelector('[data-gaps-label]');
+            var rows = document.querySelectorAll('tbody tr[data-item-row]');
+            var gapCells = document.querySelectorAll('[data-gap]');
+            var gapRowCount = Array.prototype.filter.call(rows, function (row) {
+                return !!row.querySelector('[data-gap]');
+            }).length;
+            var active = false;
+
+            function apply() {
+                Array.prototype.forEach.call(rows, function (row) {
+                    row.classList.toggle('hidden', active && !row.querySelector('[data-gap]'));
+                });
+                Array.prototype.forEach.call(gapCells, function (cell) {
+                    cell.style.outline = active ? '2px solid #fcd34d' : '';
+                    cell.style.outlineOffset = active ? '-2px' : '';
+                    cell.style.backgroundColor = active ? '#fffbeb' : '';
+                });
+
+                toggle.setAttribute('aria-pressed', active ? 'true' : 'false');
+                if (label) {
+                    label.textContent = active ? 'Showing gaps · ' + gapRowCount : 'Show gaps only';
+                }
+            }
+
+            toggle.addEventListener('click', function () {
+                active = !active;
+                apply();
+            });
+        })();
     </script>
     <script>
         (function () {

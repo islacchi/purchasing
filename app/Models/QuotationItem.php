@@ -64,4 +64,22 @@ class QuotationItem extends Model
     {
         return $this->belongsTo(PreplistItem::class);
     }
+
+    /**
+     * The quoted price normalised per smallest unit, so quotes for different
+     * supplier packs compare fairly. Falls back to the raw price when no pack
+     * size is known.
+     */
+    public function effectiveUnitPrice(): ?float
+    {
+        if ($this->unit_price === null) {
+            return null;
+        }
+
+        $pack = $this->supplier_box_size ?? $this->preplistItem?->boxSize();
+
+        return $pack && $pack > 0
+            ? (float) $this->unit_price / (int) $pack
+            : (float) $this->unit_price;
+    }
 }

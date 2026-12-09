@@ -299,8 +299,8 @@ class MixedBoxSizeTest extends TestCase
             ->get(route('quotation.show-preplist', ['preplist' => $preplist->id]))
             ->assertOk()
             ->assertSee('Mixed packs (100 / 50)')
-            ->assertSee('needs 13 their boxes')
-            ->assertSee('650 pcs req.');
+            ->assertSee('650 pcs')
+            ->assertSee('Mixed source packs · 13 boxes needed');
     }
 
     public function test_cart_orders_enough_supplier_boxes_to_cover_mixed_pieces(): void

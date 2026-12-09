@@ -228,9 +228,18 @@ class PoCartController extends Controller
      */
     public function bulkAddBestPrices(Request $request)
     {
+        $validated = $request->validate([
+            'preplist_id' => ['nullable', 'integer', 'exists:preplists,id'],
+        ]);
+        $preplistId = ! empty($validated['preplist_id']) ? (int) $validated['preplist_id'] : null;
+
         $quoted = QuotationItem::query()
-            ->with(['preplistItem.item', 'quotation.supplier'])
+            ->with(['preplistItem.item', 'preplistItem.sources.projectItem', 'quotation.supplier'])
             ->whereNotNull('unit_price')
+            ->when($preplistId !== null, fn ($query) => $query->whereHas(
+                'preplistItem',
+                fn ($itemQuery) => $itemQuery->where('preplist_id', $preplistId)
+            ))
             ->get()
             ->groupBy('preplist_item_id');
 
@@ -252,7 +261,7 @@ class PoCartController extends Controller
         $suppliers = [];
 
         foreach ($quoted as $preplistItemId => $quotes) {
-            $best = $quotes->sortBy(fn ($qi) => (float) $qi->unit_price)->first();
+            $best = $quotes->sortBy(fn ($qi) => $qi->effectiveUnitPrice() ?? INF)->first();
             $preplistItem = $best->preplistItem;
             $remaining = $this->defaultCartQuantity($best);
 
@@ -281,13 +290,17 @@ class PoCartController extends Controller
             $suppliers[$name] = ($suppliers[$name] ?? 0) + 1;
         }
 
+        $redirect = $preplistId !== null
+            ? redirect()->route('quotation.show-preplist', ['preplist' => $preplistId])
+            : redirect()->route('po-cart');
+
         if ($added === 0) {
             $status = 'Nothing to add — the board either has no prices, or everything is covered by stock, on an order, or already in your cart.';
             if ($already > 0) {
                 $status .= " ($already lines were already in your cart.)";
             }
 
-            return redirect()->route('po-cart')->with('status', $status);
+            return $redirect->with('status', $status);
         }
 
         $top = collect($suppliers)
@@ -304,7 +317,7 @@ class PoCartController extends Controller
             $status .= ' · '.$already.' already in cart';
         }
 
-        return redirect()->route('po-cart')->with('status', $status);
+        return $redirect->with('status', $status);
     }
 
     /**
