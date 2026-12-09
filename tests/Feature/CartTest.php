@@ -310,11 +310,10 @@ class CartTest extends TestCase
         /** @var PurchaseOrder $po */
         $po = PurchaseOrder::query()->firstOrFail();
 
-        // Clicking "Create draft POs" generates the Excel workbook of the
-        // created draft PO as an attachment.
-        $response->assertOk();
-        $this->assertStringContainsString('spreadsheetml.sheet', (string) $response->headers->get('Content-Type'));
-        $this->assertStringContainsString($po->po_number, (string) $response->headers->get('Content-Disposition'));
+        // Clicking "Create draft POs" returns to the cart page; the workbook
+        // is downloadable from each draft PO.
+        $response->assertRedirect(route('po-cart'));
+        $response->assertSessionHas('status');
 
         $this->assertSame('draft', $po->status);
         $this->assertSame($supplier->id, $po->supplier_id);
@@ -326,7 +325,7 @@ class CartTest extends TestCase
         $this->assertSame('305.00', (string) $line->unit_price);
     }
 
-    public function test_bulk_checkout_creates_multiple_purchase_orders_and_returns_the_workbook(): void
+    public function test_bulk_checkout_creates_multiple_purchase_orders_and_returns_to_the_cart(): void
     {
         $user = $this->admin();
         $entity = $this->entity();
@@ -377,8 +376,7 @@ class CartTest extends TestCase
 
         $response = $this->actingAs($user)->post(route('po-cart.checkout'));
 
-        $response->assertOk();
-        $this->assertStringContainsString('spreadsheetml.sheet', (string) $response->headers->get('Content-Type'));
+        $response->assertRedirect(route('po-cart'));
 
         $this->assertDatabaseCount('purchase_orders', 2);
         $this->assertDatabaseCount('po_cart_items', 0);
@@ -838,7 +836,7 @@ class CartTest extends TestCase
         // The total is the real cost of those boxes, not 200 × per-tablet.
         $this->assertEqualsWithDelta(1_155.00, $line['line_total'], 0.01); // 7 × 165
 
-        $this->actingAs($user)->post(route('po-cart.checkout'))->assertOk();
+        $this->actingAs($user)->post(route('po-cart.checkout'))->assertRedirect(route('po-cart'));
 
         $poLine = PurchaseOrderItem::query()->firstOrFail();
         $this->assertSame(7, (int) $poLine->qty);
@@ -883,7 +881,7 @@ class CartTest extends TestCase
         $this->assertSame(2, (int) $cartItem->qty);
 
         $response = $this->actingAs($user)->post(route('po-cart.checkout'));
-        $response->assertOk();
+        $response->assertRedirect(route('po-cart'));
 
         $line = PurchaseOrderItem::where('quotation_item_id', $quotation->items()->first()->id)->firstOrFail();
 

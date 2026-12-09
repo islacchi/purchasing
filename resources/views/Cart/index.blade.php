@@ -76,7 +76,14 @@
                             <p class="text-sm font-extrabold text-gray-900">{{ $peso($subtotal) }}</p>
                         </div>
                         <div class="overflow-x-auto">
-                            <table class="min-w-full">
+                            <table class="w-full min-w-[640px] table-fixed">
+                                <colgroup>
+                                    <col>
+                                    <col class="w-20">
+                                    <col class="w-28">
+                                    <col class="w-32">
+                                    <col class="w-12">
+                                </colgroup>
                                 <thead class="sticky top-0 z-10 bg-[#0e5266]">
                                     <tr>
                                         <th scope="col" class="px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider text-white">Item</th>
@@ -108,6 +115,16 @@
                                                     @endif
                                                 </p>
 
+                                                @if ($line['supplierBox'])
+                                                    @php
+                                                        $boxSize = (int) $line['supplierBox'];
+                                                        $boxes = (int) ($line['qty'] ?? 0);
+                                                        $covered = $boxes * $boxSize;
+                                                        $packMsg = 'Supplier quotes in boxes of '.$boxSize.' — you are buying '.$boxes.' box'.($boxes === 1 ? '' : 'es').' ('.$covered.' '.$line['unit'].')';
+                                                    @endphp
+                                                    <p id="packMsg-{{ $line['cartItem']->id }}" class="mt-1 text-[10px] leading-snug text-amber-800">{{ $packMsg }}</p>
+                                                @endif
+
                                                 @if ($line['packageSuggestion'])
                                                     @php $suggest = $line['packageSuggestion']; @endphp
                                                     <div class="mt-1.5 max-w-[22rem] rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-[10px] font-medium leading-snug text-amber-800">
@@ -127,7 +144,7 @@
                                             <td class="px-3 py-2.5 text-right">
                                                 <label class="sr-only" for="qty-{{ $line['cartItem']->id }}">Quantity for {{ $line['name'] }}</label>
                                                 <input id="qty-{{ $line['cartItem']->id }}"
-                                                       type="number" class="cart-qty h-[30px] w-14 rounded-md border border-gray-300 px-1 py-1 text-center text-xs font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-teal-300"
+                                                       type="number" class="cart-qty h-[30px] w-14 rounded-md border border-gray-300 px-1 py-1 text-center text-xs font-semibold tabular-nums text-gray-900 focus:outline-none focus:ring-2 focus:ring-teal-300"
                                                        name="qty[{{ $line['cartItem']->id }}]" min="1" max="{{ $line['allowedMax'] }}"
                                                        data-cart-item-id="{{ $line['cartItem']->id }}"
                                                        data-unit-price="{{ $line['unit_price'] }}"
@@ -136,20 +153,11 @@
                                                        data-item-unit="{{ $line['unit'] }}"
                                                        value="{{ $line['qty'] }}"
                                                        form="checkoutForm">
-                                                @if ($line['supplierBox'])
-                                                    @php
-                                                        $boxSize = (int) $line['supplierBox'];
-                                                        $boxes = (int) ($line['qty'] ?? 0);
-                                                        $covered = $boxes * $boxSize;
-                                                        $packMsg = 'Supplier quotes in boxes of '.$boxSize.' — you are buying '.$boxes.' box'.($boxes === 1 ? '' : 'es').' ('.$covered.' '.$line['unit'].')';
-                                                    @endphp
-                                                    <p id="packMsg-{{ $line['cartItem']->id }}" class="mt-1 text-[10px] leading-snug text-amber-800">{{ $packMsg }}</p>
-                                                @endif
                                             </td>
                                             <td class="px-3 py-2.5 text-right">
-                                                <p class="text-sm text-gray-700">{{ $peso($line['unit_price']) }}</p>
+                                                <p class="text-sm tabular-nums text-gray-700">{{ $peso($line['unit_price']) }}</p>
                                                 @if ($line['supplierBox'] && $line['effective_price'] !== null)
-                                                    <p class="text-[10px] text-gray-400">{{ $peso($line['effective_price']) }} / pc</p>
+                                                    <p class="text-[10px] tabular-nums text-gray-400">{{ $peso($line['effective_price']) }} / pc</p>
                                                 @endif
                                                 @if ($line['premium'] !== null)
                                                     <span class="mt-0.5 inline-flex items-center rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
@@ -157,7 +165,7 @@
                                                     </span>
                                                 @endif
                                             </td>
-                                            <td class="whitespace-nowrap px-3 py-2.5 text-right text-sm font-semibold text-gray-900" id="lineTotal-{{ $line['cartItem']->id }}">{{ $peso($line['line_total']) }}</td>
+                                            <td class="whitespace-nowrap px-3 py-2.5 text-right text-sm font-semibold tabular-nums text-gray-900" id="lineTotal-{{ $line['cartItem']->id }}">{{ $peso($line['line_total']) }}</td>
                                             <td class="px-2 py-2.5 text-center">
                                                 <form method="POST" action="{{ route('po-cart.remove', $line['cartItem']) }}">
                                                     @csrf
