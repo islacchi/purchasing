@@ -295,7 +295,7 @@
         </aside>
 
         {{-- Main content area (right of sidebar) --}}
-       <div id="mainContent" class="flex flex-col flex-1 h-screen transition-all duration-300">
+       <div id="mainContent" class="flex min-w-0 flex-1 flex-col h-screen transition-all duration-300">
 
             {{-- Header --}}
             <header class="h-[80px] bg-[#0e5266] flex items-center justify-between px-8 shrink-0">

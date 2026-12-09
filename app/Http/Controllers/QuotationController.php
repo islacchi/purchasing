@@ -200,59 +200,78 @@ class QuotationController extends Controller
                 $trackedItems = $preplistItems
                     ->filter(fn (PreplistItem $preplistItem) => in_array((int) $preplistItem->id, $trackedItemIds, true))
                     ->values();
-                $quoted = $quotation->items->filter(fn ($item) => $item->unit_price !== null)->count();
+
+                $lines = $trackedItems->mapWithKeys(function (PreplistItem $preplistItem) use ($line) {
+                    $lineItem = $line->get($preplistItem->id);
+
+                    if ($lineItem === null) {
+                        return [$preplistItem->id => null];
+                    }
+
+                    $itemBox = $preplistItem->boxSize();
+                    $supplierBox = $lineItem->supplier_box_size !== null ? (int) $lineItem->supplier_box_size : null;
+                    $requestedPieces = $preplistItem->remainingPieces();
+
+                    // Compare like-for-like per piece: divide the quote by
+                    // the supplier's pack, and rank by that. The requirement
+                    // is already in pieces, so mixed source packs are safe.
+                    $supplierPack = $supplierBox ?? $itemBox;
+                    $effectiveUnitPrice = $lineItem->unit_price !== null && $supplierPack && $supplierPack > 0
+                        ? (float) $lineItem->unit_price / $supplierPack
+                        : ($lineItem->unit_price !== null ? (float) $lineItem->unit_price : null);
+
+                    $theirBoxes = $supplierPack && $supplierPack > 0
+                        ? (int) ceil($requestedPieces / $supplierPack)
+                        : $requestedPieces;
+
+                    return [
+                        $preplistItem->id => [
+                            'id' => $lineItem->id,
+                            'preplist_item_id' => $preplistItem->id,
+                            'unit_price' => $lineItem->unit_price !== null ? (float) $lineItem->unit_price : null,
+                            'effective_unit_price' => $effectiveUnitPrice,
+                            'effective_total' => $lineItem->unit_price !== null ? $theirBoxes * (float) $lineItem->unit_price : null,
+                            'needed_their_boxes' => $theirBoxes,
+                            'requested_pieces' => $requestedPieces,
+                            'brand' => $lineItem->brand,
+                            'expiry' => $lineItem->expiry?->toDateString(),
+                            'expiry_label' => $lineItem->expiry?->format('M j, Y'),
+                            'supplier_box_size' => $supplierBox,
+                            'item_box_size' => $itemBox,
+                            'mixed_box_sizes' => $preplistItem->hasMixedBoxSizes(),
+                            'min_remaining_months' => (int) $lineItem->min_remaining_months,
+                            'on_po' => PurchaseOrderItem::query()->where('quotation_item_id', $lineItem->id)->exists(),
+                        ],
+                    ];
+                })->all();
+
+                $pricedLines = collect($lines)->filter(
+                    fn ($quotedLine) => $quotedLine !== null && $quotedLine['unit_price'] !== null
+                );
+                $priced = $pricedLines->count();
+
+                $missingItemNames = $trackedItems
+                    ->filter(function (PreplistItem $preplistItem) use ($lines) {
+                        $quotedLine = $lines[$preplistItem->id] ?? null;
+
+                        return $quotedLine === null || $quotedLine['unit_price'] === null;
+                    })
+                    ->map(fn (PreplistItem $preplistItem) => $preplistItem->item?->name ?? 'Item')
+                    ->values()
+                    ->all();
 
                 return [
                     'quotation' => $quotation,
                     'supplier' => $quotation->supplier?->name ?? 'Supplier removed',
                     'rfq_number' => $quotation->rfq_number,
-                    'status' => $quoted > 0 ? 'Quoted' : 'Awaiting quote',
-                    'quoted' => $quoted,
+                    'status' => $priced > 0 ? 'Quoted' : 'Awaiting quote',
+                    'quoted' => $priced,
+                    'priced' => $priced,
+                    'total' => (float) $pricedLines->sum('effective_total'),
                     'tracked_item_ids' => $trackedItemIds,
                     'tracked_count' => count($trackedItemIds),
-                    'lines' => $trackedItems->mapWithKeys(function (PreplistItem $preplistItem) use ($line) {
-                        $lineItem = $line->get($preplistItem->id);
-
-                        if ($lineItem === null) {
-                            return [$preplistItem->id => null];
-                        }
-
-                        $itemBox = $preplistItem->boxSize();
-                        $supplierBox = $lineItem->supplier_box_size !== null ? (int) $lineItem->supplier_box_size : null;
-                        $requestedPieces = $preplistItem->remainingPieces();
-
-                        // Compare like-for-like per piece: divide the quote by
-                        // the supplier's pack, and rank by that. The requirement
-                        // is already in pieces, so mixed source packs are safe.
-                        $supplierPack = $supplierBox ?? $itemBox;
-                        $effectiveUnitPrice = $lineItem->unit_price !== null && $supplierPack && $supplierPack > 0
-                            ? (float) $lineItem->unit_price / $supplierPack
-                            : ($lineItem->unit_price !== null ? (float) $lineItem->unit_price : null);
-
-                        $theirBoxes = $supplierPack && $supplierPack > 0
-                            ? (int) ceil($requestedPieces / $supplierPack)
-                            : $requestedPieces;
-
-                        return [
-                            $preplistItem->id => [
-                                'id' => $lineItem->id,
-                                'preplist_item_id' => $preplistItem->id,
-                                'unit_price' => $lineItem->unit_price !== null ? (float) $lineItem->unit_price : null,
-                                'effective_unit_price' => $effectiveUnitPrice,
-                                'effective_total' => $lineItem->unit_price !== null ? $theirBoxes * (float) $lineItem->unit_price : null,
-                                'needed_their_boxes' => $theirBoxes,
-                                'requested_pieces' => $requestedPieces,
-                                'brand' => $lineItem->brand,
-                                'expiry' => $lineItem->expiry?->toDateString(),
-                                'expiry_label' => $lineItem->expiry?->format('M j, Y'),
-                                'supplier_box_size' => $supplierBox,
-                                'item_box_size' => $itemBox,
-                                'mixed_box_sizes' => $preplistItem->hasMixedBoxSizes(),
-                                'min_remaining_months' => (int) $lineItem->min_remaining_months,
-                                'on_po' => PurchaseOrderItem::query()->where('quotation_item_id', $lineItem->id)->exists(),
-                            ],
-                        ];
-                    })->all(),
+                    'missing_item_names' => $missingItemNames,
+                    'lines' => $lines,
                 ];
             })
             ->values();
@@ -278,6 +297,13 @@ class QuotationController extends Controller
 
             $candidates = $candidates->sortBy('quote.effective_unit_price')->values();
             $winner = $candidates->first();
+            $runnerUp = $candidates->get(1);
+
+            $supplierLabel = fn (array $candidate) => $candidate['supplier'].' · '.$candidate['rfq_number'];
+
+            $savingPerPiece = $winner !== null && $runnerUp !== null
+                ? (float) $runnerUp['quote']['effective_unit_price'] - (float) $winner['quote']['effective_unit_price']
+                : null;
 
             // Annotation: raw price win vs freshest stated expiry, so the buyer
             // sees the trade-off even though the suggestion stays price-only.
@@ -291,13 +317,13 @@ class QuotationController extends Controller
                 if ($freshest['supplier'] === $winner['supplier'] && $winnerExpiry === $freshest['quote']['expiry']) {
                     $expiryNote = 'Best price also owns the freshest expiry.';
                 } elseif ($winnerExpiry === null) {
-                    $expiryNote = $winner['supplier'].' states no expiry; '.$freshest['supplier']
+                    $expiryNote = $supplierLabel($winner).' states no expiry; '.$supplierLabel($freshest)
                         .' has '.date('M j, Y', strtotime($freshest['quote']['expiry']));
                 } else {
                     $extraDays = (int) round(abs((strtotime($freshest['quote']['expiry']) - strtotime($winnerExpiry)) / 86400));
                     $priceDelta = (float) $freshest['quote']['effective_unit_price'] - (float) $winner['quote']['effective_unit_price'];
 
-                    $expiryNote = $freshest['supplier'].' lasts '.$extraDays.' days longer'
+                    $expiryNote = $supplierLabel($freshest).' lasts '.$extraDays.' days longer'
                         .($priceDelta > 0.004 ? ' for ₱'.number_format($priceDelta, 2).' more' : '');
                 }
             }
@@ -311,6 +337,7 @@ class QuotationController extends Controller
                 'mixed_box_sizes' => $preplistItem->hasMixedBoxSizes(),
                 'min_remaining_months' => (int) $preplistItem->min_shelf_life_months,
                 'winner' => $winner,
+                'saving_per_piece' => $savingPerPiece,
                 'expiry_note' => $expiryNote,
             ];
         })->values();
@@ -335,6 +362,45 @@ class QuotationController extends Controller
                 ],
             ];
         })->all();
+
+        $suggestionsByItem = $suggestions->keyBy(
+            fn (array $suggestion) => $suggestion['preplist_item']->id
+        );
+        $pricedSuggestions = $suggestions
+            ->filter(fn (array $suggestion) => $suggestion['winner'] !== null)
+            ->values();
+
+        $totalTrackedLines = (int) $sections->sum('tracked_count');
+        $totalPricedLines = (int) $sections->sum('priced');
+        $suppliersWithPrices = $sections->filter(fn (array $section) => $section['priced'] > 0)->count();
+
+        $basketTotal = (float) $pricedSuggestions->sum(
+            fn (array $suggestion) => (float) ($suggestion['winner']['quote']['effective_total'] ?? 0)
+        );
+        $basketSupplierCount = $pricedSuggestions
+            ->map(fn (array $suggestion) => $suggestion['winner']['supplier'])
+            ->unique()
+            ->count();
+        $unpricedItemCount = $suggestions->count() - $pricedSuggestions->count();
+        $unpricedSupplierLines = (int) $sections->sum(
+            fn (array $section) => count($section['missing_item_names'])
+        );
+
+        $expiryTradeoffs = $suggestions
+            ->filter(fn (array $suggestion) => ! empty($suggestion['expiry_note'])
+                && $suggestion['expiry_note'] !== 'Best price also owns the freshest expiry.')
+            ->values();
+
+        $awaitingPrices = $sections
+            ->map(fn (array $section) => [
+                'supplier' => $section['supplier'],
+                'rfq_number' => $section['rfq_number'],
+                'priced' => $section['priced'],
+                'tracked' => $section['tracked_count'],
+                'missing' => $section['missing_item_names'],
+            ])
+            ->filter(fn (array $section) => $section['tracked'] > 0 && count($section['missing']) > 0)
+            ->values();
 
         $cartItems = $request->user()?->poCartItems()
             ->with(['quotationItem.quotation.supplier'])
@@ -361,7 +427,18 @@ class QuotationController extends Controller
             'items' => $preplistItems,
             'sections' => $sections,
             'suggestions' => $suggestions,
+            'suggestionsByItem' => $suggestionsByItem,
             'highlights' => $highlights,
+            'totalTrackedLines' => $totalTrackedLines,
+            'totalPricedLines' => $totalPricedLines,
+            'suppliersWithPrices' => $suppliersWithPrices,
+            'basketTotal' => $basketTotal,
+            'basketSupplierCount' => $basketSupplierCount,
+            'basketItemCount' => $pricedSuggestions->count(),
+            'unpricedItemCount' => $unpricedItemCount,
+            'unpricedSupplierLines' => $unpricedSupplierLines,
+            'expiryTradeoffs' => $expiryTradeoffs,
+            'awaitingPrices' => $awaitingPrices,
             'cartQuoteItemIds' => $cartQuoteItemIds,
             'cartPreplistIds' => $cartPreplistIds,
             'cartPreplistSupplier' => $cartPreplistSupplier,

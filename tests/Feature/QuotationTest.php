@@ -1675,4 +1675,135 @@ class QuotationTest extends TestCase
             ->get('quotation/99999')
             ->assertNotFound();
     }
+
+    public function test_preplist_comparison_page_renders_the_sourcing_board(): void
+    {
+        Storage::fake('local');
+
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity);
+        $amoxicillin = $this->item(['name' => 'Amoxicillin 500mg']);
+        $paracetamol = $this->item(['name' => 'Paracetamol 500mg']);
+        $first = $this->projectItem($project, $amoxicillin, ['quantity' => 40]);
+        $second = $this->projectItem($project, $paracetamol, ['quantity' => 20]);
+        $cheap = Supplier::create(['name' => 'Alpha Pharma']);
+        $pricey = Supplier::create(['name' => 'Beta Medicals']);
+
+        $preplist = $this->compile($user, [
+            'name' => 'Comparison batch',
+            'sources' => [$first->id, $second->id],
+            'shelf_life' => [$first->id => 12, $second->id => 6],
+        ]);
+
+        $alpha = $this->createQuotation($user, $preplist, $cheap);
+        $beta = $this->createQuotation($user, $preplist, $pricey);
+        $preplistItems = PreplistItem::query()->orderBy('id')->get();
+
+        foreach ($preplistItems as $index => $preplistItem) {
+            QuotationItem::create([
+                'quotation_id' => $alpha->id,
+                'preplist_item_id' => $preplistItem->id,
+                'unit_price' => 100 + $index,
+                'brand' => 'AlphaBrand',
+                'expiry' => '2028-01-01',
+                'quoted_at' => now(),
+            ]);
+        }
+
+        QuotationItem::create([
+            'quotation_id' => $beta->id,
+            'preplist_item_id' => $preplistItems->first()->id,
+            'unit_price' => 150,
+            'brand' => 'BetaBrand',
+            'expiry' => '2027-06-01',
+            'quoted_at' => now(),
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('quotation.show-preplist', ['preplist' => $preplist->id]))
+            ->assertOk()
+            ->assertSee('Supplier comparison')
+            ->assertSee('Alpha Pharma')
+            ->assertSee('Beta Medicals')
+            ->assertSee('Amoxicillin 500mg')
+            ->assertSee('Paracetamol 500mg')
+            ->assertSee('Suggested:')
+            ->assertSee('Best-price basket')
+            ->assertSee('Suggested basket')
+            ->assertSee('Awaiting prices')
+            ->assertSee('Add all')
+            ->assertSee('name="quotation_id"', false)
+            ->assertSee(route('po-cart.add'), false);
+    }
+
+    public function test_preplist_comparison_page_shows_cart_and_swap_actions(): void
+    {
+        Storage::fake('local');
+
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity);
+        $item = $this->item(['name' => 'Amoxicillin 500mg']);
+        $projectItem = $this->projectItem($project, $item, ['quantity' => 40]);
+        $firstSupplier = Supplier::create(['name' => 'Alpha Pharma']);
+        $secondSupplier = Supplier::create(['name' => 'Beta Medicals']);
+
+        $preplist = $this->compile($user, [
+            'name' => 'Cart batch',
+            'sources' => [$projectItem->id],
+        ]);
+
+        $firstQuotation = $this->createQuotation($user, $preplist, $firstSupplier);
+        $secondQuotation = $this->createQuotation($user, $preplist, $secondSupplier);
+        $preplistItem = PreplistItem::firstOrFail();
+
+        $firstLine = QuotationItem::create([
+            'quotation_id' => $firstQuotation->id,
+            'preplist_item_id' => $preplistItem->id,
+            'unit_price' => 100,
+            'quoted_at' => now(),
+        ]);
+
+        QuotationItem::create([
+            'quotation_id' => $secondQuotation->id,
+            'preplist_item_id' => $preplistItem->id,
+            'unit_price' => 120,
+            'quoted_at' => now(),
+        ]);
+
+        $user->poCartItems()->create([
+            'quotation_item_id' => $firstLine->id,
+            'qty' => 1,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('quotation.show-preplist', ['preplist' => $preplist->id]))
+            ->assertOk()
+            ->assertSee('In cart')
+            ->assertSee('data-cart-remove-open', false)
+            ->assertSee('Swap')
+            ->assertSee('data-swap-open', false);
+    }
+
+    public function test_preplist_comparison_page_shows_empty_state_without_quotations(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity);
+        $item = $this->item(['name' => 'Amoxicillin 500mg']);
+        $projectItem = $this->projectItem($project, $item);
+
+        $preplist = $this->compile($user, [
+            'name' => 'Lonely batch',
+            'sources' => [$projectItem->id],
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('quotation.show-preplist', ['preplist' => $preplist->id]))
+            ->assertOk()
+            ->assertSee('No quotations yet for this prep list.')
+            ->assertSee('Open prep list')
+            ->assertDontSee('Supplier comparison');
+    }
 }
