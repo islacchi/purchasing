@@ -750,8 +750,10 @@ class QuotationTest extends TestCase
         $this->actingAs($user)
             ->get(route('quotation.show', ['quotation' => $quotation->id]))
             ->assertOk()
-            // The quoted column shows the per-piece price (231 / 50 = 4.62).
+            // The quoted column shows the per-piece price (231 / 50 = 4.62)
+            // and labels it as a piece price, not the item's Box unit.
             ->assertSee('4.62')
+            ->assertSee('/ pc')
             // The subtotal for the 100 pcs ordered at that price is ₱462.00.
             ->assertSee('462');
     }
