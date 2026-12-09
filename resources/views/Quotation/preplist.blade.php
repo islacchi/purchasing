@@ -318,21 +318,21 @@
 
                                     @if (! $tracked)
                                         <td class="border-b border-gray-100 bg-white px-4 py-4 align-top group-hover:bg-gray-50">
-                                            <div class="flex min-h-[116px] flex-col items-start justify-center">
+                                            <div class="flex flex-col items-start justify-center">
                                                 <p class="text-lg font-light text-gray-300">—</p>
                                                 <p class="mt-1 text-[10px] font-medium text-gray-400" title="This supplier did not include the item in its RFQ">Not in this RFQ</p>
                                             </div>
                                         </td>
                                     @elseif (! $hasPrice)
                                         <td data-gap class="border-b border-gray-100 bg-white px-4 py-4 align-top group-hover:bg-gray-50">
-                                            <div class="flex min-h-[116px] flex-col items-start justify-center">
+                                            <div class="flex flex-col items-start justify-center">
                                                 <p class="text-lg font-light text-gray-300">—</p>
                                                 <p class="mt-1 text-[10px] font-medium text-gray-400" title="Awaiting this supplier's price">No price</p>
                                             </div>
                                         </td>
                                     @else
                                         <td class="tabular-nums border-b px-4 py-4 align-top {{ $lineIsBestPrice ? 'border-green-100 bg-green-50/70 group-hover:bg-green-50' : 'border-gray-100 bg-white group-hover:bg-gray-50' }}">
-                                            <div class="flex min-h-[116px] flex-col">
+                                            <div class="flex flex-col">
                                                 <div class="flex items-start justify-between gap-2">
                                                     <div>
                                                         <p class="text-[15px] font-bold {{ $lineIsBestPrice ? 'text-green-800' : 'text-gray-900' }}">
@@ -376,81 +376,84 @@
                                                     ≈ <span class="font-semibold text-gray-600">{{ $peso($line['effective_total']) }}</span>
                                                 </p>
 
-                                                @if ($lineIsBestPrice)
-                                                    <p class="mt-1 text-[10px] font-semibold text-green-700">Lowest per-{{ $unit }} price</p>
-                                                @elseif ($linePremium > 0.004)
-                                                    <p class="mt-1 text-[10px] font-semibold {{ $linePremiumPct > 10 ? 'text-red-600' : 'text-amber-700' }}">
-                                                        +{{ $peso($linePremium) }} / {{ $unit }} (+{{ number_format($linePremiumPct, 1) }}%)
-                                                    </p>
-                                                @else
-                                                    <p class="mt-1 text-[10px] font-semibold text-gray-400">Matches the best price</p>
-                                                @endif
-
-                                                <div class="mt-auto flex items-center gap-1.5 pt-2">
-                                                    @if ($lineInCart)
-                                                        <span class="inline-flex items-center gap-1 rounded-md bg-green-50 px-2 py-1.5 text-[10px] font-semibold text-green-700 ring-1 ring-green-200">
-                                                            <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="m4.5 12.75 6 6 9-13.5"/>
-                                                            </svg>
-                                                            In cart
-                                                        </span>
-                                                        <button type="button"
-                                                                data-cart-remove-open
-                                                                data-item-name="{{ $itemName }}"
-                                                                data-supplier="{{ $section['supplier'] }}"
-                                                                data-cart-item-id="{{ $cartLineIdByQuoteItem[$line['id']] ?? '' }}"
-                                                                class="flex h-7 w-7 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600"
-                                                                title="In your cart from {{ $section['supplier'] }} — click to remove"
-                                                                aria-label="Remove {{ $itemName }} from cart">
-                                                            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 7.5h12m-10.5 0V6A1.5 1.5 0 0 1 9 4.5h6A1.5 1.5 0 0 1 16.5 6v1.5m-9 0v10.5A2.25 2.25 0 0 0 9.75 20.25h4.5A2.25 2.25 0 0 0 16.5 18V7.5M10.5 11.25v5.25m3-5.25v5.25"/>
-                                                            </svg>
-                                                        </button>
-                                                    @elseif (($line['on_po'] ?? false) === true)
-                                                        <span class="inline-flex cursor-not-allowed items-center gap-1 rounded-md bg-gray-100 px-2 py-1.5 text-[10px] font-semibold text-gray-400 ring-1 ring-gray-200" title="Already on a purchase order — cannot add">
-                                                            <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M14.25 3.75H6A2.25 2.25 0 0 0 3.75 6v12A2.25 2.25 0 0 0 6 20.25h12A2.25 2.25 0 0 0 20.25 18V9.75m-6-6v6h6m-6-6 6 6"/>
-                                                            </svg>
-                                                            On PO
-                                                        </span>
-                                                    @elseif ($remainingPieces <= 0)
-                                                        <span class="inline-flex cursor-not-allowed items-center gap-1 rounded-md bg-gray-100 px-2 py-1.5 text-[10px] font-semibold text-gray-400 ring-1 ring-gray-200" title="Fully covered by on-hand stock — nothing to order">
-                                                            <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20.25 7.5 12 3.75 3.75 7.5m16.5 0v9L12 20.25m8.25-12.75L12 11.25m0 9-8.25-4.5v-9m8.25 13.5v-9m-8.25-4.5L12 11.25"/>
-                                                            </svg>
-                                                            Covered
-                                                        </span>
-                                                    @elseif ($otherSupplierHolds)
-                                                        <button type="button"
-                                                                data-swap-open
-                                                                data-item-name="{{ $itemName }}"
-                                                                data-price="{{ $peso($line['unit_price']) }}"
-                                                                data-from-supplier="{{ $otherSupplierName }}"
-                                                                data-to-supplier="{{ $section['supplier'] }}"
-                                                                data-quotation-item-id="{{ $line['id'] }}"
-                                                                class="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2.5 py-1.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200 transition-colors hover:bg-amber-100"
-                                                                title="In your cart from {{ $otherSupplierName }} — click to switch to {{ $section['supplier'] }}"
-                                                                aria-label="Switch {{ $itemName }} from {{ $otherSupplierName }} to {{ $section['supplier'] }}">
-                                                            <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 4.5 3 8.25l4 3.75M3 8.25h13m4 7.5 4 3.75-4 3.75M21 19.5H8"/>
-                                                            </svg>
-                                                            Swap
-                                                        </button>
-                                                    @else
-                                                        <form method="POST" action="{{ route('po-cart.add') }}">
-                                                            @csrf
-                                                            <input type="hidden" name="quotation_item_id" value="{{ $line['id'] }}">
-                                                            <button type="submit"
-                                                                    class="inline-flex items-center gap-1 rounded-md bg-[#2a7a94] px-2.5 py-1.5 text-[10px] font-semibold text-white transition-colors hover:bg-[#236b80]"
-                                                                    title="Add {{ $itemName }} at {{ $section['supplier'] }}'s price to your PO cart"
-                                                                    aria-label="Add {{ $itemName }} from {{ $section['supplier'] }} to the PO cart">
+                                                <div class="mt-1 flex items-center justify-between gap-2">
+                                                    <div class="min-w-0">
+                                                        @if ($lineIsBestPrice)
+                                                            <p class="text-[10px] font-semibold text-green-700">Lowest per-{{ $unit }} price</p>
+                                                        @elseif ($linePremium > 0.004)
+                                                            <p class="text-[10px] font-semibold {{ $linePremiumPct > 10 ? 'text-red-600' : 'text-amber-700' }}">
+                                                                +{{ $peso($linePremium) }} / {{ $unit }} (+{{ number_format($linePremiumPct, 1) }}%)
+                                                            </p>
+                                                        @else
+                                                            <p class="text-[10px] font-semibold text-gray-400">Matches the best price</p>
+                                                        @endif
+                                                    </div>
+                                                    <div class="flex shrink-0 items-center gap-1">
+                                                        @if ($lineInCart)
+                                                            <span class="inline-flex items-center gap-1 rounded-md bg-green-50 px-2 py-1.5 text-[10px] font-semibold text-green-700 ring-1 ring-green-200">
                                                                 <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 4.5v15m7.5-7.5h-15"/>
+                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="m4.5 12.75 6 6 9-13.5"/>
                                                                 </svg>
-                                                                Add
+                                                                In cart
+                                                            </span>
+                                                            <button type="button"
+                                                                    data-cart-remove-open
+                                                                    data-item-name="{{ $itemName }}"
+                                                                    data-supplier="{{ $section['supplier'] }}"
+                                                                    data-cart-item-id="{{ $cartLineIdByQuoteItem[$line['id']] ?? '' }}"
+                                                                    class="flex h-7 w-7 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                                                                    title="In your cart from {{ $section['supplier'] }} — click to remove"
+                                                                    aria-label="Remove {{ $itemName }} from cart">
+                                                                <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M6 7.5h12m-10.5 0V6A1.5 1.5 0 0 1 9 4.5h6A1.5 1.5 0 0 1 16.5 6v1.5m-9 0v10.5A2.25 2.25 0 0 0 9.75 20.25h4.5A2.25 2.25 0 0 0 16.5 18V7.5M10.5 11.25v5.25m3-5.25v5.25"/>
+                                                                </svg>
                                                             </button>
-                                                        </form>
-                                                    @endif
+                                                        @elseif (($line['on_po'] ?? false) === true)
+                                                            <span class="inline-flex cursor-not-allowed items-center gap-1 rounded-md bg-gray-100 px-2 py-1.5 text-[10px] font-semibold text-gray-400 ring-1 ring-gray-200" title="Already on a purchase order — cannot add">
+                                                                <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M14.25 3.75H6A2.25 2.25 0 0 0 3.75 6v12A2.25 2.25 0 0 0 6 20.25h12A2.25 2.25 0 0 0 20.25 18V9.75m-6-6v6h6m-6-6 6 6"/>
+                                                                </svg>
+                                                                On PO
+                                                            </span>
+                                                        @elseif ($remainingPieces <= 0)
+                                                            <span class="inline-flex cursor-not-allowed items-center gap-1 rounded-md bg-gray-100 px-2 py-1.5 text-[10px] font-semibold text-gray-400 ring-1 ring-gray-200" title="Fully covered by on-hand stock — nothing to order">
+                                                                <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20.25 7.5 12 3.75 3.75 7.5m16.5 0v9L12 20.25m8.25-12.75L12 11.25m0 9-8.25-4.5v-9m8.25 13.5v-9m-8.25-4.5L12 11.25"/>
+                                                                </svg>
+                                                                Covered
+                                                            </span>
+                                                        @elseif ($otherSupplierHolds)
+                                                            <button type="button"
+                                                                    data-swap-open
+                                                                    data-item-name="{{ $itemName }}"
+                                                                    data-price="{{ $peso($line['unit_price']) }}"
+                                                                    data-from-supplier="{{ $otherSupplierName }}"
+                                                                    data-to-supplier="{{ $section['supplier'] }}"
+                                                                    data-quotation-item-id="{{ $line['id'] }}"
+                                                                    class="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2.5 py-1.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200 transition-colors hover:bg-amber-100"
+                                                                    title="In your cart from {{ $otherSupplierName }} — click to switch to {{ $section['supplier'] }}"
+                                                                    aria-label="Switch {{ $itemName }} from {{ $otherSupplierName }} to {{ $section['supplier'] }}">
+                                                                <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 4.5 3 8.25l4 3.75M3 8.25h13m4 7.5 4 3.75-4 3.75M21 19.5H8"/>
+                                                                </svg>
+                                                                Swap
+                                                            </button>
+                                                        @else
+                                                            <form method="POST" action="{{ route('po-cart.add') }}">
+                                                                @csrf
+                                                                <input type="hidden" name="quotation_item_id" value="{{ $line['id'] }}">
+                                                                <button type="submit"
+                                                                        class="inline-flex items-center gap-1 rounded-md bg-[#2a7a94] px-2.5 py-1.5 text-[10px] font-semibold text-white transition-colors hover:bg-[#236b80]"
+                                                                        title="Add {{ $itemName }} at {{ $section['supplier'] }}'s price to your PO cart"
+                                                                        aria-label="Add {{ $itemName }} from {{ $section['supplier'] }} to the PO cart">
+                                                                    <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 4.5v15m7.5-7.5h-15"/>
+                                                                    </svg>
+                                                                    Add
+                                                                </button>
+                                                            </form>
+                                                        @endif
+                                                    </div>
                                                 </div>
                                             </div>
                                         </td>
