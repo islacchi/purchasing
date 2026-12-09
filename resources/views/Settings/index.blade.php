@@ -65,11 +65,4 @@
             </div>
         </a>
     </div>
-
-    <div class="mt-12">
-        <p class="text-xs text-gray-400 text-center">
-            All settings modules are currently in development. Functionality will be enabled once
-            corresponding database models and migrations are integrated.
-        </p>
-    </div>
 @endsection

@@ -175,10 +175,6 @@ A Laravel 12 application that runs the procurement cycle end to end: **Projects 
 - Comprehensive in-page restore instructions for a **non-technical** admin remain as the manual fallback.
 - No transactional guarantees — the safety snapshot is the recovery path if a restore fails mid-way.
 
-### Settings → Configuration (`/settings/configuration`)
-
-- Static placeholder — not wired (front-end buttons don't mutate anything).
-
 ### Notifications (bell icon)
 
 - Red: due within 2 days / already overdue.
