@@ -48,7 +48,16 @@ class PurchaseOrderController extends Controller
         $perPage = Pagination::perPage($request, 10);
 
         $query = PurchaseOrder::query()
-            ->with(['supplier', 'quotation.preplist', 'items'])
+            ->select('purchase_orders.*')
+            ->with(['supplier', 'quotation.preplist'])
+            // The list only needs line counts and totals, not every line row.
+            ->withCount([
+                'items',
+                'items as unpriced_items_count' => fn ($query) => $query->whereNull('unit_price'),
+            ])
+            ->addSelect(['lines_total' => PurchaseOrderItem::query()
+                ->selectRaw('COALESCE(SUM(qty * unit_price), 0)')
+                ->whereColumn('purchase_order_id', 'purchase_orders.id')])
             ->orderByDesc('id')
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($query) use ($search) {
@@ -73,9 +82,9 @@ class PurchaseOrderController extends Controller
                 'rfq_number' => $purchaseOrder->quotation?->rfq_number,
                 'prep_list' => $purchaseOrder->quotation?->preplist?->name,
                 'local' => $purchaseOrder->isLocalPurchase(),
-                'pricing_tbd' => $purchaseOrder->isLocalPurchase() && $purchaseOrder->items->contains(fn ($item) => $item->unit_price === null),
-                'items' => $purchaseOrder->items->count(),
-                'total' => $purchaseOrder->grandTotal(),
+                'pricing_tbd' => $purchaseOrder->isLocalPurchase() && $purchaseOrder->unpriced_items_count > 0,
+                'items' => $purchaseOrder->items_count,
+                'total' => (float) $purchaseOrder->lines_total + (float) $purchaseOrder->delivery_fee,
                 'status' => $purchaseOrder->statusLabel(),
                 'issued' => $purchaseOrder->issued_on?->format('M j, Y'),
                 'cancellable' => $purchaseOrder->isCancellable(),

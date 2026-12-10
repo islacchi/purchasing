@@ -167,7 +167,7 @@
                 <tbody class="bg-white divide-y divide-gray-100">
                     @forelse($preplists as $preplist)
                         @php
-                            $sourceProjects = $preplist->sourceProjects();
+                            $sourceProjects = $sourceProjectsByPreplist[$preplist->id] ?? collect();
                         @endphp
                         <tr class="odd:bg-white even:bg-[#f2f7f8] transition-colors cursor-pointer hover:bg-[#e4edf0]"
                             data-href="{{ route('preplist.show', ['preplist' => $preplist->id]) }}">
@@ -195,7 +195,7 @@
                                 </div>
                             </td>
                             <td class="px-6 py-2 whitespace-nowrap text-sm text-gray-700 text-center">
-                                {{ $preplist->items->count() }}
+                                {{ $preplist->items_count }}
                             </td>
                             <td class="px-6 py-2 whitespace-nowrap text-center">
                                 <div class="relative inline-block text-left">

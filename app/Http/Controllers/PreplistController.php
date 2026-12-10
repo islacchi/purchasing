@@ -74,7 +74,11 @@ class PreplistController extends Controller
         $categoryAllowed = $category === '' ? null : (in_array($category, self::ITEM_CATEGORIES, true) ? $category : null);
 
         $query = Preplist::query()
-            ->with(['creator', 'items.sources.projectItem.project', 'quotations.items'])
+            // The list only shows the creator, the item count and the source
+            // project titles; the full item/source/quotations graph is loaded
+            // on the detail page instead.
+            ->with('creator')
+            ->withCount('items')
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($query) use ($search) {
                     $query->where('name', 'like', '%'.$search.'%')
@@ -118,7 +122,7 @@ class PreplistController extends Controller
                     .($direction === 'asc' ? 'ASC' : 'DESC'));
                 break;
             case 'items':
-                $query->withCount('items')->orderBy('items_count', $direction);
+                $query->orderBy('items_count', $direction);
                 break;
             case 'date':
             default:
@@ -132,6 +136,19 @@ class PreplistController extends Controller
         // progressed-quotation rule as the detail page: a quotation is progressed
         // once it has priced lines, an uploaded document, or a PO reference.
         $pageIds = $preplists->pluck('id');
+
+        // Source project titles for the page, in one query instead of walking
+        // every prep list's items -> sources -> project items -> projects.
+        $sourceProjectsByPreplist = PreplistItemSource::query()
+            ->join('preplist_items', 'preplist_items.id', '=', 'preplist_item_sources.preplist_item_id')
+            ->join('project_items', 'project_items.id', '=', 'preplist_item_sources.project_item_id')
+            ->join('projects', 'projects.id', '=', 'project_items.project_id')
+            ->whereIn('preplist_items.preplist_id', $pageIds)
+            ->select('preplist_items.preplist_id', 'projects.id', 'projects.title')
+            ->distinct()
+            ->get()
+            ->groupBy('preplist_id');
+
         $linked = Quotation::query()
             ->whereIn('preplist_id', $pageIds)
             ->withCount(['items as priced_items_count' => fn ($q) => $q->whereNotNull('unit_price')])
@@ -167,7 +184,7 @@ class PreplistController extends Controller
         $activeFilters = collect([$createdBy !== '' ? $createdBy : null, $categoryAllowed, $quote !== '' ? $quote : null])->filter()->count();
         $filtersActive = $activeFilters > 0;
 
-        return view('Preplist.index', compact('preplists', 'search', 'sort', 'perPage', 'createdBy', 'categoryAllowed', 'quote', 'developers', 'quoteOptions', 'filtersActive', 'activeFilters', 'blockedByPreplistId'));
+        return view('Preplist.index', compact('preplists', 'search', 'sort', 'perPage', 'createdBy', 'categoryAllowed', 'quote', 'developers', 'quoteOptions', 'filtersActive', 'activeFilters', 'blockedByPreplistId', 'sourceProjectsByPreplist'));
     }
 
     /**

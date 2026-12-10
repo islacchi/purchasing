@@ -94,15 +94,21 @@ class QuotationController extends Controller
         $quotations = $pageIds->isEmpty()
             ? collect()
             : (clone $base)
-                ->with(['preplist.items', 'supplier', 'items'])
+                // Only the ids of the prep-list items are needed for the
+                // tracked count, and only priced quotation lines for the
+                // quoted count - not the full rows.
+                ->with([
+                    'preplist:id,name,reference_no',
+                    'preplist.items:id,preplist_id',
+                    'supplier',
+                    'items' => fn ($query) => $query->whereNotNull('unit_price'),
+                ])
                 ->whereIn('preplist_id', $pageIds)
                 ->orderByDesc('id')
                 ->get()
                 ->map(function (Quotation $quotation) {
                     $total = count($quotation->trackedPreplistItemIds());
-                    $quoted = $quotation->items
-                        ->filter(fn ($item) => $item->unit_price !== null)
-                        ->count();
+                    $quoted = $quotation->items->count();
 
                     return [
                         'id' => $quotation->id,
