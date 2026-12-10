@@ -457,7 +457,7 @@
             </div>
 
             <div class="shrink-0 border-t border-gray-100 px-4 py-2.5">
-                <p class="text-xs text-gray-500">
+                <p class="whitespace-pre-line text-xs text-gray-500 [overflow-wrap:anywhere]">
                     {{ $purchaseOrder->notes ?: ($isLocal ? 'Purchased locally — record the details with the store.' : 'No notes recorded for the supplier.') }}
                 </p>
                 <p class="mt-1 text-[11px] text-gray-400">

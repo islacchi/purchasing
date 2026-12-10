@@ -159,7 +159,7 @@
                     </div>
                     <div class="p-4 border-t border-gray-200">
                         <label class="block text-xs font-medium text-gray-500 mb-1">Notes</label>
-                        <p class="text-sm text-gray-900">{{ $project->notes ?: '—' }}</p>
+                        <p class="max-h-48 overflow-y-auto whitespace-pre-line text-sm text-gray-900 [overflow-wrap:anywhere]">{{ $project->notes ?: '—' }}</p>
                     </div>
                 </div>
             </div>

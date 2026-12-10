@@ -169,7 +169,7 @@
                         <div class="py-2 text-sm">
                             <span class="block text-gray-500">Notes</span>
                             @if ($preplist->notes)
-                                <p class="mt-1 whitespace-pre-line text-gray-800">{{ $preplist->notes }}</p>
+                                <p class="mt-1 max-h-48 overflow-y-auto whitespace-pre-line text-gray-800 [overflow-wrap:anywhere]">{{ $preplist->notes }}</p>
                             @else
                                 <p class="mt-1 text-sm italic text-gray-400">No notes</p>
                             @endif

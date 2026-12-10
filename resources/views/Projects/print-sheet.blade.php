@@ -63,7 +63,7 @@
 @if ($project->notes)
     <div class="mt-4 rounded-md border border-gray-200 bg-gray-50 px-4 py-3">
         <p class="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Notes</p>
-        <p class="mt-1 text-xs leading-relaxed text-gray-700">{{ $project->notes }}</p>
+        <p class="mt-1 whitespace-pre-line text-xs leading-relaxed text-gray-700 [overflow-wrap:anywhere]">{{ $project->notes }}</p>
     </div>
 @endif
 
