@@ -1,10 +1,9 @@
 {{--
     App-wide animation layer (full polish pass).
     Single source of motion for the whole Blade UI: plain-CSS keyframes
-    (runtime pages only have the Tailwind Play CDN, so custom animations
-    must be plain CSS here — no @theme/@vite route exists) plus the tiny
-    vanilla-JS helper used by modals, dropdowns, reveals, counters and the
-    cart badge. Zero dependencies.
+    (custom animations must stay plain CSS here - no @theme route exists)
+    plus the tiny vanilla-JS helper used by modals, dropdowns, reveals,
+    counters and the cart badge. Zero dependencies.
 
     Included once per page, before @stack('scripts') (layout) or </body>
     (login). Including pages read window.AppAnims.

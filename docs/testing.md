@@ -52,4 +52,5 @@ minimal jsdom document, so they stay close to the code that ships.
 php artisan test
 npm run test:js
 php artisan view:cache   # catches Blade syntax errors
+npm run build:css        # only when a view gained new Tailwind classes
 ```

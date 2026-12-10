@@ -9,8 +9,9 @@ Back to the [README](../README.md) · [Testing](testing.md) · [RUNBOOK](RUNBOOK
 - **Composer**.
 - **MySQL 8** or **MariaDB 10.4+** (the tests use in-memory SQLite, which only
   needs the `pdo_sqlite` extension).
-- Optional: **Node.js** for the JS test suite and frontend tooling. It is not
-  needed to run the application.
+- Optional: **Node.js** to run the JS test suite and to rebuild the Tailwind
+  stylesheet (`npm run build:css`). It is not needed to run the application -
+  the compiled `public/css/tailwind.css` is committed.
 
 PHP limits worth checking:
 

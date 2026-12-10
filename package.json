@@ -4,6 +4,7 @@
     "type": "module",
     "scripts": {
         "build": "vite build",
+        "build:css": "vite build && node -e \"const fs=require('fs');const m=require('./public/build/manifest.json');fs.mkdirSync('public/css',{recursive:true});fs.copyFileSync('public/build/'+m['resources/css/app.css'].file,'public/css/tailwind.css')\"",
         "dev": "vite",
         "test:js": "node --test \"tests/js/*.test.cjs\""
     },

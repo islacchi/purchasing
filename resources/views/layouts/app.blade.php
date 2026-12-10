@@ -12,7 +12,7 @@
     }
 </script>
     <title>@yield('title', 'Purchasing')</title>
-    <script src="{{ asset('js/tailwind-play-cdn.js') }}"></script>
+    <link rel="stylesheet" href="{{ asset('css/tailwind.css') }}">
 <style>
         html, body { overflow: hidden; height: 100%; }
 

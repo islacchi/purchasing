@@ -21,7 +21,7 @@ institution.
 | | |
 |---|---|
 | Stack | PHP 8.2+ · Laravel 12 · MySQL/MariaDB · Blade |
-| UI | Server-rendered Blade, Tailwind served locally (`public/js/tailwind-play-cdn.js`), vanilla JS |
+| UI | Server-rendered Blade, precompiled Tailwind (`public/css/tailwind.css`), vanilla JS |
 | Modules | Projects · Preplist · Quotation · Item Catalog · Purchase Order · Entities |
 | Admin area | Settings: privileges, activity logs, backup/restore |
 | Tests | `php artisan test` (PHP) · `npm run test:js` (inline JS) |

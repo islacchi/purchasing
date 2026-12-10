@@ -119,8 +119,8 @@ Default 365 days. Pruned rows are deleted, not archived; pass a larger
 
 - The app runs entirely on one machine on the office LAN; there is no cloud
   component.
-- It needs no internet: Tailwind is served locally from
-  `public/js/tailwind-play-cdn.js`.
+- It needs no internet: Tailwind is precompiled into
+  `public/css/tailwind.css`.
 - `APP_ENV=production` and `APP_DEBUG=false` in shared use.
 - `APP_URL` should be the LAN address other PCs use.
 - Sessions, cache and queues use the database driver in this build.

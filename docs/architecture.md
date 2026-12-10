@@ -9,16 +9,18 @@ Back to the [README](../README.md) · [Overview](overview.md).
 | Language / framework | PHP **8.2+**, Laravel **12** |
 | Database | **MySQL / MariaDB** (the tests use in-memory SQLite) |
 | Views | Blade, server-rendered |
-| Styling | Tailwind via a **local Play CDN script** (`public/js/tailwind-play-cdn.js`) |
+| Styling | Tailwind, **precompiled** to `public/css/tailwind.css` |
 | Interactivity | Vanilla JavaScript inline in Blade, plus the shared animation partial |
 | PDF | `barryvdh/laravel-dompdf` (purchase-order PDF download) |
 | Excel | Hand-built OOXML through `ZipArchive` / `PhpZip`-free template filling |
 | Tests | PHPUnit 11 (`php artisan test`), Node's test runner + jsdom for inline JS |
 
 There is no SPA and no API layer. Every screen is a Laravel route that renders a
-Blade view. There is no Vite build in the running application: the Tailwind
-runtime is a static file served from `public/js/`, and the npm dependencies
-exist for the JS test harness (jsdom) and optional tooling.
+Blade view. The running application needs neither npm nor a Vite dev server: it
+loads a precompiled Tailwind stylesheet (`public/css/tailwind.css`) built from
+`resources/css/app.css`. Rebuild it with `npm run build:css` after adding new
+utility classes to a view. npm dependencies exist for that build and for the JS
+test harness (jsdom).
 
 ## Request lifecycle
 
@@ -99,8 +101,9 @@ All live in `app/Support/`:
   `window.AppAnims` (`openModal`, `closeModal`, `openDrop`, `closeDrop`,
   `reveal`, `count`, `pop`) and plain CSS keyframes. Modals are plain
   `[data-anim-modal]` roots marked `hidden`; the helper only toggles classes.
-- No compiled CSS or JS is required to run the app. Custom CSS must be plain
-  CSS because the Play CDN generates utilities at runtime.
+- Utilities come from the precompiled stylesheet; rebuild it
+  (`npm run build:css`) after adding new classes. Custom CSS in Blade must stay
+  plain CSS (there is no `@theme` route).
 
 ## Repository layout
 
