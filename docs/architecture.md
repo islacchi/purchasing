@@ -110,7 +110,7 @@ All live in `app/Support/`:
 ```
 purchasing/
 ├── app/
-│   ├── Console/Commands/    activity:prune, db:dump, notify:deadlines
+│   ├── Console/Commands/    app:install, activity:prune, db:dump, notify:deadlines
 │   ├── Http/Controllers/    one controller per area (see below)
 │   ├── Http/Middleware/     EnsureModuleAccess, EnsureSessionIsActive, RejectTruncatedFormPost
 │   ├── Models/              Eloquent models
