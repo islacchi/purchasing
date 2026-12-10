@@ -31,8 +31,14 @@ class DeliveryNotifications
      */
     public static function projects(): Collection
     {
+        // Nothing beyond 14 days out can raise an alert (amber is the widest
+        // window), so the risk window is narrowed in SQL. This keeps the
+        // query off the full projects table on every page render and lets
+        // the delivery_due_date index do its job.
+        $cutoff = now()->startOfDay()->addDays(14)->toDateString();
+
         $projects = Project::query()
-            ->with('procuringEntity')
+            ->with('procuringEntity:id,name')
             ->withCount([
                 'items',
                 'items as fulfilled_items_count' => fn ($query) => $query->where(function ($query) {
@@ -41,6 +47,7 @@ class DeliveryNotifications
                 }),
             ])
             ->whereNotNull('delivery_due_date')
+            ->where('delivery_due_date', '<=', $cutoff)
             ->get();
 
         return $projects
