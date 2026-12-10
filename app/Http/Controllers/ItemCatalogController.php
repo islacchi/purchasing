@@ -58,7 +58,11 @@ class ItemCatalogController extends Controller
             );
         }
 
-        $items = $aggregate
+        // Count first: the count query embeds the aggregate as a subquery, and
+        // an ORDER BY on an alias that subquery no longer selects fails on MySQL.
+        $suppliersUsed = $this->supplierCount($lines, $aggregate);
+
+        $items = (clone $aggregate)
             ->orderByDesc('last_issued_on')
             ->get()
             ->map(fn ($row) => $this->catalogRow($row))
@@ -67,7 +71,6 @@ class ItemCatalogController extends Controller
         $totalSpend = (float) $items->sum('spend');
         $totalUnits = (int) $items->sum('qty');
         $totalLines = (int) $items->sum('orders');
-        $suppliersUsed = $this->supplierCount($lines, $aggregate);
         $lastPurchase = $items->first();
 
         $page = max(1, (int) $request->query('page', 1));
@@ -351,7 +354,7 @@ class ItemCatalogController extends Controller
 
         return (int) DB::query()
             ->fromSub($itemSuppliers, 'item_suppliers')
-            ->whereIn('item_suppliers.item_id', (clone $aggregate)->select('poi.item_id as id'))
+            ->whereIn('item_suppliers.item_id', (clone $aggregate)->reorder()->select('poi.item_id as id'))
             ->selectRaw('COUNT(DISTINCT item_suppliers.supplier_id) as aggregate')
             ->value('aggregate');
     }
