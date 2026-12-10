@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Project;
+use App\Models\ProjectItem;
 use Illuminate\Support\Collection;
 
 /**
@@ -42,8 +43,10 @@ class DeliveryNotifications
             ->withCount([
                 'items',
                 'items as fulfilled_items_count' => fn ($query) => $query->where(function ($query) {
+                    // Same rule as ProjectItem::isFulfilled(): explicitly
+                    // fulfilled, or on-hand pieces cover the required pieces.
                     $query->where('fulfillment_status', 'fulfilled')
-                        ->orWhereColumn('in_stock', '>=', 'quantity');
+                        ->orWhereRaw(ProjectItem::stockCoversRequirementSql());
                 }),
             ])
             ->whereNotNull('delivery_due_date')

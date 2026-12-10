@@ -96,7 +96,11 @@ class ProjectTest extends TestCase
         $this->actingAs($user)->get(route('projects'))->assertOk();
 
         $itemQueries = collect(DB::getQueryLog())
-            ->filter(fn (array $query) => preg_match('/from\s+["`]?items["`]?(\s|$)/i', $query['query']) === 1)
+            // Only queries that load item models count - a correlated
+            // `select box_size from items` inside another query is not an
+            // item fetch. Eager loading runs one `select * from items`, a
+            // lazy load would run one per line.
+            ->filter(fn (array $query) => preg_match('/select\s+\*\s+from\s+["`]?items["`]?(\s|$)/i', $query['query']) === 1)
             ->count();
 
         DB::disableQueryLog();

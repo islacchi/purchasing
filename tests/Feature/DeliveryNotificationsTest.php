@@ -46,7 +46,7 @@ class DeliveryNotificationsTest extends TestCase
         ], $overrides));
     }
 
-    private function projectItem(Project $project, string $fulfillmentStatus = 'pending'): ProjectItem
+    private function projectItem(Project $project, string $fulfillmentStatus = 'pending', array $overrides = []): ProjectItem
     {
         $category = ItemCategory::firstOrCreate(['name' => 'drugs and medicines']);
         $item = Item::firstOrCreate(
@@ -58,14 +58,14 @@ class DeliveryNotificationsTest extends TestCase
             ],
         );
 
-        return ProjectItem::create([
+        return ProjectItem::create(array_merge([
             'project_id' => $project->id,
             'item_id' => $item->id,
             'quantity' => 50,
             'unit_cost' => 320.00,
             'awarded_unit_price' => 305.00,
             'fulfillment_status' => $fulfillmentStatus,
-        ]);
+        ], $overrides));
     }
 
     public function test_bell_lists_projects_due_within_two_days_in_red(): void
@@ -174,6 +174,29 @@ class DeliveryNotificationsTest extends TestCase
             ->assertSee('Blank slate pharma order')
             ->assertSee('text-amber-600')
             ->assertDontSee('text-red-600');
+    }
+
+    public function test_bell_counts_boxed_lines_by_pieces_not_boxes(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity, [
+            'title' => 'Boxed pharma delivery',
+            'delivery_due_date' => now()->addDays(3)->toDateString(),
+        ]);
+        // 50 boxes of 100 are needed; only one box (100 pieces) is on hand.
+        // Comparing pieces to boxes would call this fulfilled and hide it.
+        $this->projectItem($project, 'pending', [
+            'box_size' => 100,
+            'box_size_overridden' => true,
+            'in_stock' => 100,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('projects'))
+            ->assertOk()
+            ->assertSee('Boxed pharma delivery')
+            ->assertSee('Delivery due in 3 days');
     }
 
     public function test_bell_shows_all_caught_up_when_nothing_is_due(): void

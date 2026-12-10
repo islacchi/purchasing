@@ -85,26 +85,18 @@ class ProjectController extends Controller
                             $subQuery->select('project_items.id')
                                 ->from('project_items')
                                 ->whereColumn('project_items.project_id', 'projects.id')
-                                ->where('fulfillment_status', '!=', 'fulfilled')
-                                ->where(function ($inner) {
-                                    $inner->whereRaw('in_stock < quantity * COALESCE(CASE WHEN project_items.box_size_overridden = 1 THEN project_items.box_size ELSE COALESCE(project_items.box_size, (SELECT box_size FROM items WHERE items.id = project_items.item_id)) END, 1)')
-                                        ->orWhere('quantity', '<=', 0)
-                                        ->orWhereNull('in_stock');
-                                })
                                 ->limit(1);
+
+                            $this->whereLineNotFulfilled($subQuery);
                         });
                     } else {
                         $query->whereNotExists(function ($subQuery) {
                             $subQuery->select('project_items.id')
                                 ->from('project_items')
                                 ->whereColumn('project_items.project_id', 'projects.id')
-                                ->where('fulfillment_status', '!=', 'fulfilled')
-                                ->where(function ($inner) {
-                                    $inner->whereRaw('in_stock < quantity * COALESCE(CASE WHEN project_items.box_size_overridden = 1 THEN project_items.box_size ELSE COALESCE(project_items.box_size, (SELECT box_size FROM items WHERE items.id = project_items.item_id)) END, 1)')
-                                        ->orWhere('quantity', '<=', 0)
-                                        ->orWhereNull('in_stock');
-                                })
                                 ->limit(1);
+
+                            $this->whereLineNotFulfilled($subQuery);
                         });
                     }
                 });
@@ -465,6 +457,20 @@ class ProjectController extends Controller
      * Fingerprint of every field the edit form can change — used as the optimistic
      * concurrency checkpoint when the project is saved.
      */
+    /**
+     * Constrain a project_items subquery to lines that are not fulfilled:
+     * a status other than fulfilled and stock short of the requirement
+     * (or no stock recorded). Mirrors ProjectItem::isFulfilled().
+     */
+    private function whereLineNotFulfilled($query): void
+    {
+        $query->where('fulfillment_status', '!=', 'fulfilled')
+            ->where(function ($inner) {
+                $inner->whereRaw('NOT ('.ProjectItem::stockCoversRequirementSql().')')
+                    ->orWhereNull('in_stock');
+            });
+    }
+
     /**
      * Quantity-driven fulfillment state for a submitted project row. On-hand
      * stock is counted in base pieces; the row's in_stock input is in the

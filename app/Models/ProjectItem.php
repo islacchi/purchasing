@@ -177,6 +177,22 @@ class ProjectItem extends Model
     }
 
     /**
+     * SQL form of isFulfilledByStock(): on-hand base pieces cover the
+     * required pieces (quantity is counted in the requirement's box).
+     *
+     * $alias is how the project_items table is referenced by the surrounding
+     * query. Shared by the delivery bell and the project list filter so their
+     * definition of "fulfilled" cannot drift from the model's.
+     */
+    public static function stockCoversRequirementSql(string $alias = 'project_items'): string
+    {
+        $pack = 'COALESCE(CASE WHEN '.$alias.'.box_size_overridden = 1 THEN '.$alias.'.box_size'
+            .' ELSE COALESCE('.$alias.'.box_size, (SELECT box_size FROM items WHERE items.id = '.$alias.'.item_id)) END, 1)';
+
+        return $alias.'.quantity > 0 AND '.$alias.'.in_stock >= '.$alias.'.quantity * '.$pack;
+    }
+
+    /**
      * Whether the line counts as fulfilled (received via PO, or covered by stock).
      */
     public function isFulfilled(): bool
@@ -244,5 +260,4 @@ class ProjectItem extends Model
 
         return $total;
     }
-
 }
