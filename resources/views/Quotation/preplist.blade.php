@@ -695,10 +695,18 @@
                                 $printPrice = $printLine !== null && $printLine['effective_unit_price'] !== null ? (float) $printLine['effective_unit_price'] : null;
                                 $printIsBest = $printPrice !== null && $printBest !== null && abs($printPrice - $printBest) < 0.0001;
                                 $printIsExpiry = $printLine !== null && $printLine['expiry'] !== null && $printBestExpiry !== null && $printLine['expiry'] === $printBestExpiry;
+                                // Supplier quotation details: the pack the price applies to.
+                                $printPack = $printLine !== null
+                                    ? ($printLine['supplier_box_size'] ?? $printLine['item_box_size'] ?? null)
+                                    : null;
+                                $printPriceUnit = $printPack ? 'pc' : $printUnit;
                             @endphp
                             <td style="border:1px solid #000; padding:4pt; {{ $printIsBest ? 'font-weight:700;' : '' }}">
                                 @if ($printPrice !== null)
-                                    {{ $peso($printPrice) }}{{ $printIsBest ? ' ✔' : '' }}<br>
+                                    {{ $peso($printPrice) }}<span style="font-weight:400; font-size:7pt; color:#555;"> / {{ $printPriceUnit }}</span>{{ $printIsBest ? ' ✔' : '' }}<br>
+                                    @if ($printPack)
+                                        <span style="font-weight:400; font-size:7pt; color:#555;">Box of {{ $printPack }} · {{ $peso($printLine['unit_price']) }} / box</span><br>
+                                    @endif
                                     <span style="font-size:7pt; color:#555; {{ $printIsExpiry ? 'font-weight:700; color:#0e5266;' : '' }}">{{ ($printLine['brand'] ?: '—') }} · Exp. {{ $printLine['expiry_label'] ?? 'n/a' }}{{ $printIsExpiry ? ' ✔' : '' }}</span>
                                 @else
                                     <span style="color:#999;">No quote</span>
@@ -707,8 +715,16 @@
                         @endforeach
                         <td style="border:1px solid #000; padding:4pt;">
                             @if ($printWinner && $printWinner['winner'])
+                                @php
+                                    $printWinnerQuote = $printWinner['winner']['quote'];
+                                    $printWinnerPack = $printWinnerQuote['supplier_box_size'] ?? $printWinnerQuote['item_box_size'] ?? null;
+                                @endphp
                                 <span style="font-weight:600;">{{ $printWinner['winner']['supplier'] }}</span><br>
-                                <span style="font-size:7pt; color:#555;">{{ $peso($printWinner['winner']['quote']['unit_price']) }}</span>
+                                @if ($printWinnerPack)
+                                    <span style="font-size:7pt; color:#555;">Box of {{ $printWinnerPack }} · {{ $peso($printWinnerQuote['unit_price']) }} / box</span>
+                                @else
+                                    <span style="font-size:7pt; color:#555;">{{ $peso($printWinnerQuote['unit_price']) }}</span>
+                                @endif
                             @else
                                 <span style="color:#999;">Awaiting quote</span>
                             @endif

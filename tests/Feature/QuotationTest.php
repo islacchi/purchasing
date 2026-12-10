@@ -1743,6 +1743,45 @@ class QuotationTest extends TestCase
             ->assertSee(route('po-cart.add'), false);
     }
 
+    public function test_comparison_print_sheet_shows_the_supplier_quotation_details(): void
+    {
+        Storage::fake('local');
+
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity);
+        $item = $this->item(['name' => 'Mefenamic Capsule - 500mg']);
+        $source = $this->projectItem($project, $item, ['quantity' => 10]);
+        $supplier = Supplier::create(['name' => 'Alturas']);
+
+        $preplist = $this->compile($user, [
+            'name' => 'Print detail batch',
+            'sources' => [$source->id],
+            'shelf_life' => [$source->id => 0],
+        ]);
+
+        $quotation = $this->createQuotation($user, $preplist, $supplier);
+        $preplistItem = PreplistItem::query()->firstOrFail();
+
+        QuotationItem::create([
+            'quotation_id' => $quotation->id,
+            'preplist_item_id' => $preplistItem->id,
+            'unit_price' => 105.00,
+            'supplier_box_size' => 5,
+            'brand' => 'AlturasBrand',
+            'expiry' => '2028-01-01',
+            'quoted_at' => now(),
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('quotation.show-preplist', ['preplist' => $preplist->id]))
+            ->assertOk()
+            // Print sheet: the normalised price is per pc, and the quotation's
+            // own pack, per-box price and unit are spelled out.
+            ->assertSee('/ pc')
+            ->assertSee('Box of 5 · ₱ 105.00 / box');
+    }
+
     public function test_preplist_comparison_page_shows_cart_and_swap_actions(): void
     {
         Storage::fake('local');
