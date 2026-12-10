@@ -4,9 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Item;
 use App\Models\ItemCategory;
+use App\Models\ProjectItem;
 use App\Models\PurchaseOrderItem;
 use App\Models\PurchaseOrderItemAllocation;
-use App\Models\ProjectItem;
 use App\Models\Supplier;
 use App\Support\Pagination;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -19,11 +19,18 @@ use Illuminate\Support\Facades\DB;
 class ItemCatalogController extends Controller
 {
     /**
-     * Subquery that decides whether a PO line was fully received. Receipts
-     * are stored in pieces while a line's qty is in the supplier's pack, so
-     * the comparison mirrors the original in-memory check exactly.
+     * Subquery that decides whether a PO line was fully received. A line's
+     * qty is counted in its pack (boxes) while receipts are stored in base
+     * pieces, so compare against the ordered pieces: qty x box size when a
+     * pack is tracked, plain qty otherwise. This is the SQL form of
+     * PurchaseOrderItem::isReceived().
      */
-    private const FULLY_RECEIVED = '(SELECT COALESCE(SUM(r.received_qty), 0) FROM purchase_order_receipts r WHERE r.purchase_order_item_id = poi.id) >= poi.qty';
+    private static function fullyReceivedSql(string $alias): string
+    {
+        return '(SELECT COALESCE(SUM(r.received_qty), 0) FROM purchase_order_receipts r'
+            .' WHERE r.purchase_order_item_id = '.$alias.'.id)'
+            .' >= '.$alias.'.qty * (CASE WHEN COALESCE('.$alias.'.box_size, 0) > 0 THEN '.$alias.'.box_size ELSE 1 END)';
+    }
 
     /**
      * Show the item catalog: one row per item that appears on at least one
@@ -153,7 +160,7 @@ class ItemCatalogController extends Controller
         $lines = PurchaseOrderItem::query()
             ->with(['item.category', 'purchaseOrder.supplier', 'purchaseOrder.quotation', 'receipts'])
             ->where('item_id', $item->id)
-            ->whereRaw('(SELECT COALESCE(SUM(r.received_qty), 0) FROM purchase_order_receipts r WHERE r.purchase_order_item_id = purchase_order_items.id) >= purchase_order_items.qty')
+            ->whereRaw(self::fullyReceivedSql('purchase_order_items'))
             ->get()
             ->sortByDesc(fn (PurchaseOrderItem $line) => ($line->purchaseOrder?->issued_on?->toDateString() ?? '').'-'.$line->id)
             ->values();
@@ -271,7 +278,7 @@ class ItemCatalogController extends Controller
             ->join('purchase_orders as po', 'po.id', '=', 'poi.purchase_order_id')
             ->join('items as i', 'i.id', '=', 'poi.item_id')
             ->leftJoin('item_categories as ic', 'ic.id', '=', 'i.category_id')
-            ->whereRaw(self::FULLY_RECEIVED)
+            ->whereRaw(self::fullyReceivedSql('poi'))
             ->when($from !== null, fn ($query) => $query->where('po.issued_on', '>=', $from->toDateString()))
             ->when($to !== null, fn ($query) => $query->where('po.issued_on', '<=', $to->toDateString()))
             ->when($category !== null, fn ($query) => $query->where('ic.name', $category))

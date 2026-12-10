@@ -79,6 +79,8 @@ class ItemCatalogTest extends TestCase
         string $issuedOn,
         bool $fullyReceived = true,
         ?Item $item = null,
+        ?int $boxSize = null,
+        ?int $receivedPieces = null,
     ): void {
         $this->actingAs($user);
 
@@ -136,6 +138,7 @@ class ItemCatalogTest extends TestCase
             'quotation_item_id' => $quotation->items()->firstOrFail()->id,
             'item_id' => $item->id,
             'qty' => $qty,
+            'box_size' => $boxSize,
             'unit_price' => $price,
         ]);
 
@@ -143,7 +146,7 @@ class ItemCatalogTest extends TestCase
             PurchaseOrderReceipt::create([
                 'purchase_order_item_id' => $poItem->id,
                 'received_by' => $user->id,
-                'received_qty' => $qty,
+                'received_qty' => $receivedPieces ?? $qty,
                 'received_on' => $issuedOn,
             ]);
         }
@@ -218,6 +221,44 @@ class ItemCatalogTest extends TestCase
         $content = $response->getContent();
         $this->assertStringContainsString('Supplier comparison', $content);
         $this->assertStringContainsString('Purchase history', $content);
+    }
+
+    public function test_index_waits_for_all_ordered_pieces_on_a_piece_tracked_line(): void
+    {
+        $user = $this->admin();
+
+        // 2 boxes of 50 = 100 ordered pieces; only one box (50 pcs) arrived.
+        $this->completedPurchase(
+            $user,
+            'Catalog partial pack item',
+            2,
+            25.00,
+            'PackCo',
+            'PO-2026-PACK1',
+            '2026-06-05',
+            boxSize: 50,
+            receivedPieces: 50,
+        );
+
+        $this->actingAs($user)
+            ->get(route('item-catalog'))
+            ->assertOk()
+            ->assertDontSee('Catalog partial pack item');
+
+        // The second box arrives: the ordered pieces are covered.
+        $poItem = PurchaseOrderItem::query()->latest('id')->firstOrFail();
+
+        PurchaseOrderReceipt::create([
+            'purchase_order_item_id' => $poItem->id,
+            'received_by' => $user->id,
+            'received_qty' => 50,
+            'received_on' => '2026-06-06',
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('item-catalog'))
+            ->assertOk()
+            ->assertSee('Catalog partial pack item');
     }
 
     public function test_supplier_filter_keeps_the_items_full_aggregates(): void
