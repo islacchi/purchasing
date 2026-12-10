@@ -11,6 +11,7 @@ use App\Models\ProjectItem;
 use App\Models\User;
 use Database\Seeders\AdminUserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class ProjectTest extends TestCase
@@ -64,6 +65,43 @@ class ProjectTest extends TestCase
             'awarded_unit_price' => 305.00,
             'fulfillment_status' => 'pending',
         ]);
+    }
+
+    public function test_projects_index_eager_loads_item_relations(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity);
+        $category = ItemCategory::firstOrCreate(['name' => 'drugs and medicines']);
+
+        foreach (['Amoxicillin 500mg', 'Cetirizine 10mg', 'ORS sachet'] as $name) {
+            $item = Item::create([
+                'category_id' => $category->id,
+                'name' => $name,
+                'unit' => 'Box',
+            ]);
+            ProjectItem::create([
+                'project_id' => $project->id,
+                'item_id' => $item->id,
+                'quantity' => 10,
+                'unit_cost' => 10,
+                'awarded_unit_price' => 9,
+                'fulfillment_status' => 'pending',
+            ]);
+        }
+
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+
+        $this->actingAs($user)->get(route('projects'))->assertOk();
+
+        $itemQueries = collect(DB::getQueryLog())
+            ->filter(fn (array $query) => preg_match('/from\s+["`]?items["`]?(\s|$)/i', $query['query']) === 1)
+            ->count();
+
+        DB::disableQueryLog();
+
+        $this->assertLessThanOrEqual(1, $itemQueries, 'project items should eager-load their catalog item');
     }
 
     public function test_projects_module_lists_real_database_records(): void

@@ -59,7 +59,9 @@ class ProjectController extends Controller
         $perPage = Pagination::perPage($request, 10);
 
         $projects = Project::query()
-            ->with(['procuringEntity', 'items'])
+            // items.item is required by boxSize()/isFulfilled() while the
+            // cards compute fulfilment; without it each line runs a query.
+            ->with(['procuringEntity', 'items.item'])
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($query) use ($search) {
                     $query->where('title', 'like', '%'.$search.'%')
