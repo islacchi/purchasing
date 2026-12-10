@@ -219,4 +219,23 @@ class ItemCatalogTest extends TestCase
         $this->assertStringContainsString('Supplier comparison', $content);
         $this->assertStringContainsString('Purchase history', $content);
     }
+
+    public function test_supplier_filter_keeps_the_items_full_aggregates(): void
+    {
+        $user = $this->admin();
+        $sharedItem = $this->item(['name' => 'Catalog supplier filter item']);
+
+        // ₱4,000 + ₱3,000 = ₱7,000 across two suppliers.
+        $this->completedPurchase($user, 'Catalog supplier filter item', 100, 40.00, 'FilterCheapCo', 'PO-2026-FLT1', '2026-09-05', item: $sharedItem);
+        $this->completedPurchase($user, 'Catalog supplier filter item', 50, 60.00, 'FilterExpensiveCo', 'PO-2026-FLT2', '2026-10-01', item: $sharedItem);
+
+        $supplierId = Supplier::where('name', 'FilterExpensiveCo')->value('id');
+
+        $this->actingAs($user)
+            ->get(route('item-catalog', ['supplier' => $supplierId]))
+            ->assertOk()
+            ->assertSee('Catalog supplier filter item')
+            // The filter narrows items, not the aggregates: both lines count.
+            ->assertSee('₱ 7,000.00');
+    }
 }

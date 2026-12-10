@@ -9,16 +9,25 @@ use App\Models\PurchaseOrderItemAllocation;
 use App\Models\ProjectItem;
 use App\Models\Supplier;
 use App\Support\Pagination;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class ItemCatalogController extends Controller
 {
     /**
+     * Subquery that decides whether a PO line was fully received. Receipts
+     * are stored in pieces while a line's qty is in the supplier's pack, so
+     * the comparison mirrors the original in-memory check exactly.
+     */
+    private const FULLY_RECEIVED = '(SELECT COALESCE(SUM(r.received_qty), 0) FROM purchase_order_receipts r WHERE r.purchase_order_item_id = poi.id) >= poi.qty';
+
+    /**
      * Show the item catalog: one row per item that appears on at least one
-     * fully-received purchase order line, aggregated server-side. Filters
+     * fully-received purchase order line, aggregated in SQL. Filters
      * (search, category, supplier, date range) apply server-side and
      * pagination links preserve them.
      */
@@ -34,35 +43,32 @@ class ItemCatalogController extends Controller
         $fromDate = $this->dateOrNull($from);
         $toDate = $this->dateOrNull($to);
 
-        $lines = $this->purchasedLines($fromDate, $toDate);
-
-        $items = $this->aggregateLines($lines);
-
         // Category filter mirrors the project-form taxonomy: two canonical categories.
         $categoryAllowed = $category === '' ? null : (in_array($category, ['drugs and medicines', 'supplies and equipments'], true) ? $category : null);
 
-        $items = $items
-            ->filter(function (array $item) use ($search, $categoryAllowed, $supplier) {
-                if ($search !== '' && ! str_contains(mb_strtolower($item['name'].' '.$item['unit']), mb_strtolower($search))) {
-                    return false;
-                }
-                if ($categoryAllowed !== null && $item['category'] !== $categoryAllowed) {
-                    return false;
-                }
-                if (ctype_digit($supplier) && ! in_array((int) $supplier, $item['supplier_ids'], true)) {
-                    return false;
-                }
+        $lines = $this->receivedLinesQuery($fromDate, $toDate, $search, $categoryAllowed);
+        $aggregate = $this->catalogAggregateQuery($lines);
 
-                return true;
-            })
-            ->sortByDesc('last_issued_on')
+        if (ctype_digit($supplier)) {
+            // Keep the item's full aggregates, but only show items that this
+            // supplier has a delivered line for.
+            $aggregate->havingRaw(
+                'SUM(CASE WHEN po.supplier_id = ? THEN 1 ELSE 0 END) > 0',
+                [(int) $supplier],
+            );
+        }
+
+        $items = $aggregate
+            ->orderByDesc('last_issued_on')
+            ->get()
+            ->map(fn ($row) => $this->catalogRow($row))
             ->values();
 
         $totalSpend = (float) $items->sum('spend');
         $totalUnits = (int) $items->sum('qty');
         $totalLines = (int) $items->sum('orders');
-        $suppliersUsed = $items->flatMap(fn ($item) => $item['supplier_ids'])->unique()->count();
-        $lastPurchase = $items->sortByDesc('last_issued_on')->first();
+        $suppliersUsed = $this->supplierCount($lines, $aggregate);
+        $lastPurchase = $items->first();
 
         $page = max(1, (int) $request->query('page', 1));
 
@@ -80,9 +86,17 @@ class ItemCatalogController extends Controller
             ->pluck('name', 'name')
             ->all();
 
-        // Suppliers that actually appear in the fetched set, so the dropdown only lists relevant ones.
+        // Suppliers that actually appear in the date-filtered set, so the
+        // dropdown only lists relevant ones.
+        $filterSupplierIds = $this->receivedLinesQuery($fromDate, $toDate)
+            ->distinct()
+            ->pluck('po.supplier_id')
+            ->filter()
+            ->values()
+            ->all();
+
         $filterSuppliers = Supplier::query()
-            ->whereIn('id', $lines->map(fn ($line) => $line->purchaseOrder?->supplier_id)->unique()->filter()->values()->all() ?: [0])
+            ->whereIn('id', $filterSupplierIds ?: [0])
             ->orderBy('name')
             ->get(['id', 'name']);
 
@@ -132,14 +146,19 @@ class ItemCatalogController extends Controller
      */
     public function show(Item $item)
     {
-        $lines = $this->purchasedLines(null, null)
-            ->filter(fn (PurchaseOrderItem $line) => (int) $line->item_id === (int) $item->id)
+        // Only this item's received lines are loaded - never the whole catalog.
+        $lines = PurchaseOrderItem::query()
+            ->with(['item.category', 'purchaseOrder.supplier', 'purchaseOrder.quotation', 'receipts'])
+            ->where('item_id', $item->id)
+            ->whereRaw('(SELECT COALESCE(SUM(r.received_qty), 0) FROM purchase_order_receipts r WHERE r.purchase_order_item_id = purchase_order_items.id) >= purchase_order_items.qty')
+            ->get()
             ->sortByDesc(fn (PurchaseOrderItem $line) => ($line->purchaseOrder?->issued_on?->toDateString() ?? '').'-'.$line->id)
             ->values();
 
-        $items = $this->aggregateLines($lines);
-
-        $stats = $items->first();
+        $statsRow = $this->catalogAggregateQuery(
+            $this->receivedLinesQuery()->where('poi.item_id', $item->id),
+        )->first();
+        $stats = $statsRow ? $this->catalogRow($statsRow) : null;
 
         $item->loadMissing('category');
 
@@ -151,7 +170,6 @@ class ItemCatalogController extends Controller
                 $qty = (int) $group->sum('qty');
                 $bestPrice = (float) $group->min('unit_price');
                 $lastLine = $group->sortByDesc('id')->first();
-                $totalSpend = (float) $group->sum(fn (PurchaseOrderItem $line) => $line->qty * (float) $line->unit_price);
 
                 return [
                     'supplier_id' => (int) $supplierId,
@@ -204,15 +222,18 @@ class ItemCatalogController extends Controller
 
         // Outstanding quantity still to procure for this catalog item across
         // every project that requested it (stock-on-hand already deducted).
+        // Eager loading `item` avoids one query per project line.
         $itemOutstanding = (int) ProjectItem::query()
             ->where('item_id', $item->id)
+            ->with('item')
             ->get()
             ->sum(fn (ProjectItem $projectItem) => $projectItem->remainingQuantity());
 
         // Which projects actually ordered this item (via the PO lines' allocations).
-        $lineIds = $lines->pluck('id');
         $requestedProjects = PurchaseOrderItemAllocation::query()
-            ->whereIn('purchase_order_item_id', $lineIds)
+            ->whereIn('purchase_order_item_id', PurchaseOrderItem::query()
+                ->select('id')
+                ->where('item_id', $item->id))
             ->with('projectItem.project:id,title,reference_no')
             ->get()
             ->map(fn ($allocation) => $allocation->projectItem?->project)
@@ -234,68 +255,105 @@ class ItemCatalogController extends Controller
     }
 
     /**
-     * All fully-received PO lines (line fully covered by receipts), eager
-     * loaded for aggregation. Optionally filtered by issue date range.
-     *
-     * @return Collection<int, PurchaseOrderItem>
+     * Fully-received PO lines with their item, supplier and issue date.
+     * Item-level filters are applied in SQL.
      */
-    private function purchasedLines(?Carbon $from, ?Carbon $to): Collection
-    {
-        $lines = PurchaseOrderItem::query()
-            ->with(['item.category', 'purchaseOrder.supplier', 'receipts'])
-            ->whereHas('purchaseOrder', function ($query) use ($from, $to) {
-                if ($from) {
-                    $query->whereDate('issued_on', '>=', $from->toDateString());
-                }
-                if ($to) {
-                    $query->whereDate('issued_on', '<=', $to->toDateString());
-                }
-            })
-            ->get();
-
-        // A line counts as bought only when fully received.
-        return $lines
-            ->filter(fn (PurchaseOrderItem $line) => (int) $line->receipts->sum('received_qty') >= (int) $line->qty)
-            ->values();
+    private function receivedLinesQuery(
+        ?Carbon $from = null,
+        ?Carbon $to = null,
+        string $search = '',
+        ?string $category = null,
+    ): QueryBuilder {
+        return DB::table('purchase_order_items as poi')
+            ->join('purchase_orders as po', 'po.id', '=', 'poi.purchase_order_id')
+            ->join('items as i', 'i.id', '=', 'poi.item_id')
+            ->leftJoin('item_categories as ic', 'ic.id', '=', 'i.category_id')
+            ->whereRaw(self::FULLY_RECEIVED)
+            ->when($from !== null, fn ($query) => $query->where('po.issued_on', '>=', $from->toDateString()))
+            ->when($to !== null, fn ($query) => $query->where('po.issued_on', '<=', $to->toDateString()))
+            ->when($category !== null, fn ($query) => $query->where('ic.name', $category))
+            ->when($search !== '', function ($query) use ($search) {
+                $like = '%'.$search.'%';
+                $query->where(function ($query) use ($like) {
+                    $query->where('i.name', 'like', $like)
+                        ->orWhere('i.unit', 'like', $like);
+                });
+            });
     }
 
     /**
-     * Aggregate raw lines by item.
-     *
-     * @return Collection<int, array>
+     * One row per item: totals, best price, last purchase, and the fields of
+     * the item's most recent received line.
      */
-    private function aggregateLines(Collection $lines): Collection
+    private function catalogAggregateQuery(QueryBuilder $lines): QueryBuilder
     {
-        return $lines
-            ->groupBy(fn (PurchaseOrderItem $line) => $line->item_id)
-            ->map(function (Collection $group, $itemId) {
-                $item = $group->first()->item;
-                $supplierIds = $group->map(fn ($line) => $line->purchaseOrder?->supplier_id)->filter()->unique()->values();
-                $qty = (int) $group->sum('qty');
-                $spend = (float) $group->sum(fn ($line) => (float) $line->unit_price * (int) $line->qty);
-                $bestPrice = (float) $group->min('unit_price');
-                $last = $group->sortByDesc('id')->first();
-                $lastOn = $group->map(fn (PurchaseOrderItem $line) => $line->purchaseOrder?->issued_on)->filter()->sort()->last();
-                $lastPo = $last?->purchaseOrder;
+        $lastIds = (clone $lines)
+            ->selectRaw('poi.item_id, MAX(poi.id) as last_id')
+            ->groupBy('poi.item_id');
 
-                return [
-                    'id' => (int) $itemId,
-                    'name' => $item?->name ?? 'Item',
-                    'unit' => $item?->unit ?? '',
-                    'category' => $item?->category?->name ?? 'Uncategorised',
-                    'orders' => $group->count(),
-                    'qty' => $qty,
-                    'spend' => $spend,
-                    'avg_price' => $qty > 0 ? round($spend / $qty, 2) : 0.0,
-                    'best_price' => $bestPrice,
-                    'last_price' => (float) ($last?->unit_price ?? 0),
-                    'last_supplier' => $last?->purchaseOrder?->supplier?->name ?? 'Supplier removed',
-                    'last_po' => $lastPo?->po_number,
-                    'last_issued_on' => $lastOn,
-                    'supplier_ids' => $supplierIds->map(fn ($id) => (int) $id)->all(),
-                ];
-            })
-            ->values();
+        return (clone $lines)
+            ->leftJoinSub($lastIds, 'last_ids', fn ($join) => $join->on('last_ids.item_id', '=', 'poi.item_id'))
+            ->leftJoin('purchase_order_items as last_poi', 'last_poi.id', '=', 'last_ids.last_id')
+            ->leftJoin('purchase_orders as last_po', 'last_po.id', '=', 'last_poi.purchase_order_id')
+            ->leftJoin('suppliers as last_sup', 'last_sup.id', '=', 'last_po.supplier_id')
+            ->groupBy('poi.item_id')
+            ->selectRaw('
+                poi.item_id as id,
+                MAX(i.name) as name,
+                MAX(i.unit) as unit,
+                COALESCE(MAX(ic.name), ?) as category,
+                COUNT(*) as orders,
+                SUM(poi.qty) as qty,
+                SUM(poi.qty * poi.unit_price) as spend,
+                MIN(poi.unit_price) as best_price,
+                MAX(po.issued_on) as last_issued_on,
+                MAX(last_poi.unit_price) as last_price,
+                MAX(last_sup.name) as last_supplier,
+                MAX(last_po.po_number) as last_po_number
+            ', ['Uncategorised']);
+    }
+
+    /**
+     * Shape one aggregate row for the views.
+     *
+     * @return array<string, mixed>
+     */
+    private function catalogRow(object $row): array
+    {
+        $qty = (int) $row->qty;
+        $spend = (float) $row->spend;
+
+        return [
+            'id' => (int) $row->id,
+            'name' => $row->name ?? 'Item',
+            'unit' => $row->unit ?? '',
+            'category' => $row->category ?? 'Uncategorised',
+            'orders' => (int) $row->orders,
+            'qty' => $qty,
+            'spend' => $spend,
+            'avg_price' => $qty > 0 ? round($spend / $qty, 2) : 0.0,
+            'best_price' => (float) $row->best_price,
+            'last_price' => (float) ($row->last_price ?? 0),
+            'last_supplier' => $row->last_supplier ?? 'Supplier removed',
+            'last_po' => $row->last_po_number,
+            'last_issued_on' => $row->last_issued_on ? Carbon::parse($row->last_issued_on) : null,
+        ];
+    }
+
+    /**
+     * Distinct suppliers behind the items the aggregate currently keeps.
+     */
+    private function supplierCount(QueryBuilder $lines, QueryBuilder $aggregate): int
+    {
+        $itemSuppliers = (clone $lines)
+            ->select('poi.item_id', 'po.supplier_id')
+            ->groupBy('poi.item_id', 'po.supplier_id');
+
+        return (int) DB::query()
+            ->fromSub($itemSuppliers, 'item_suppliers')
+            ->whereIn('item_suppliers.item_id', (clone $aggregate)->select('poi.item_id as id'))
+            ->selectRaw('COUNT(DISTINCT item_suppliers.supplier_id) as aggregate')
+            ->value('aggregate');
     }
 
     private function dateOrNull(string $value): ?Carbon
