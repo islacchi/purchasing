@@ -31,17 +31,15 @@ institution.
 
 ```bash
 composer install
-cp .env.example .env
-php artisan key:generate
-# set DB_* in .env, then:
-php artisan migrate
-php artisan db:seed
+cp .env.example .env    # set DB_* for your database
+php artisan app:install # key, database, migrations, default accounts
 php artisan serve
 ```
 
-Open `http://127.0.0.1:8000` and log in as `admin` / `admin` (change the
-password immediately). The seeded accounts and full requirements are in
-[Installation](docs/installation.md).
+`app:install` is idempotent and can also create the database, seed demo data
+(`--demo`), skip seeding (`--no-seed`) or run unattended (`--force`). Open
+`http://127.0.0.1:8000` and log in as `admin` / `admin` (change the password
+immediately). Details and requirements: [Installation](docs/installation.md).
 
 Node is not needed to run the app; install it only for the JS test suite.
 

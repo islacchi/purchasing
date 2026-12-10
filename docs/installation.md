@@ -26,19 +26,37 @@ The high-volume forms submit one JSON payload, so `max_input_vars` no longer
 caps their row counts. `RejectTruncatedFormPost` refuses a classic post that
 was truncated instead of saving half of it.
 
-## Step by step
+## One-command setup
 
 ```bash
 git clone https://github.com/islacchi/purchasing.git
 cd purchasing
-
 composer install
-
-cp .env.example .env
-php artisan key:generate
+php artisan app:install
+php artisan serve
 ```
 
-Edit `.env` for your database:
+`php artisan app:install` is idempotent and does the rest:
+
+1. checks the PHP version, extensions and the DB driver,
+2. creates `.env` from `.env.example` if missing and generates `APP_KEY`,
+3. creates the writable runtime folders,
+4. connects to the database server and creates the database if it does not exist,
+5. runs every pending migration,
+6. seeds roles, the default accounts, and (with `--demo`) the rich sample data.
+
+Options:
+
+| Flag | Effect |
+|------|--------|
+| `--force` | No confirmation prompts (for scripts) |
+| `--demo` | Also seed `RichSampleDataSeeder` |
+| `--no-seed` | Skip roles and accounts |
+| `--no-create-database` | Fail instead of creating a missing database |
+
+It uses the `DB_*` values already in `.env` (or the defaults in
+`.env.example`). Edit `.env` first if your MySQL user, password, host or
+database name differ:
 
 ```dotenv
 DB_CONNECTION=mysql
@@ -49,19 +67,22 @@ DB_USERNAME=root
 DB_PASSWORD=
 ```
 
-Then:
+Open `http://127.0.0.1:8000` and log in.
+
+`composer setup` is a shortcut for `composer install` followed by
+`php artisan app:install --force`.
+
+## Manual setup
+
+If you prefer to do it by hand:
 
 ```bash
+cp .env.example .env
+php artisan key:generate
 php artisan migrate
 php artisan db:seed
 php artisan serve
 ```
-
-Open `http://127.0.0.1:8000` and log in.
-
-`composer setup` runs this sequence for you (`composer install`, `.env` copy,
-key generation, migrations - it also runs `npm install` and `npm run build`,
-which the application does not need at runtime).
 
 ## Default accounts
 
