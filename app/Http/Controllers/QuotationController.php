@@ -191,17 +191,31 @@ class QuotationController extends Controller
 
         $preplistItems = $preplist->items->values();
 
+        // One lookup for every "already on a PO" mark on the page instead of
+        // one exists() query per offer cell.
+        $onPoQuotationItemIds = array_flip(
+            PurchaseOrderItem::query()
+                ->whereIn('quotation_item_id', function ($query) use ($preplist) {
+                    $query->select('qi.id')
+                        ->from('quotation_items as qi')
+                        ->join('quotations as q', 'q.id', '=', 'qi.quotation_id')
+                        ->where('q.preplist_id', $preplist->id);
+                })
+                ->pluck('quotation_item_id')
+                ->all()
+        );
+
         // Per-supplier column data, keyed by preplist item id so missing lines
         // can render as "-".
         $sections = $quotations
-            ->map(function (Quotation $quotation) use ($preplistItems) {
+            ->map(function (Quotation $quotation) use ($preplistItems, $onPoQuotationItemIds) {
                 $line = $quotation->items->keyBy('preplist_item_id');
                 $trackedItemIds = $quotation->trackedPreplistItemIds();
                 $trackedItems = $preplistItems
                     ->filter(fn (PreplistItem $preplistItem) => in_array((int) $preplistItem->id, $trackedItemIds, true))
                     ->values();
 
-                $lines = $trackedItems->mapWithKeys(function (PreplistItem $preplistItem) use ($line) {
+                $lines = $trackedItems->mapWithKeys(function (PreplistItem $preplistItem) use ($line, $onPoQuotationItemIds) {
                     $lineItem = $line->get($preplistItem->id);
 
                     if ($lineItem === null) {
@@ -240,7 +254,7 @@ class QuotationController extends Controller
                             'item_box_size' => $itemBox,
                             'mixed_box_sizes' => $preplistItem->hasMixedBoxSizes(),
                             'min_remaining_months' => (int) $lineItem->min_remaining_months,
-                            'on_po' => PurchaseOrderItem::query()->where('quotation_item_id', $lineItem->id)->exists(),
+                            'on_po' => isset($onPoQuotationItemIds[$lineItem->id]),
                         ],
                     ];
                 })->all();

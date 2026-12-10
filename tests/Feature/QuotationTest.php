@@ -19,6 +19,7 @@ use Carbon\Carbon;
 use Database\Seeders\AdminUserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -1829,6 +1830,66 @@ class QuotationTest extends TestCase
             ->assertSee('data-cart-remove-open', false)
             ->assertSee('Swap')
             ->assertSee('data-swap-open', false);
+    }
+
+    public function test_preplist_comparison_preloads_on_po_marks(): void
+    {
+        Storage::fake('local');
+
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity);
+        $item = $this->item(['name' => 'Amoxicillin 500mg']);
+        $projectItem = $this->projectItem($project, $item);
+        $supplier = Supplier::create(['name' => 'Alpha Pharma']);
+
+        $preplist = $this->compile($user, [
+            'name' => 'PO marks batch',
+            'sources' => [$projectItem->id],
+        ]);
+
+        $quotation = $this->createQuotation($user, $preplist, $supplier);
+        $preplistItem = PreplistItem::firstOrFail();
+
+        $line = QuotationItem::create([
+            'quotation_id' => $quotation->id,
+            'preplist_item_id' => $preplistItem->id,
+            'unit_price' => 100,
+            'quoted_at' => now(),
+        ]);
+
+        $po = PurchaseOrder::create([
+            'quotation_id' => $quotation->id,
+            'supplier_id' => $supplier->id,
+            'created_by' => $user->id,
+            'po_number' => 'PO-2026-MARKS1',
+            'status' => PurchaseOrder::STATUS_SENT,
+            'issued_on' => now()->toDateString(),
+        ]);
+
+        PurchaseOrderItem::create([
+            'purchase_order_id' => $po->id,
+            'quotation_item_id' => $line->id,
+            'item_id' => $item->id,
+            'qty' => 1,
+            'unit_price' => 100,
+        ]);
+
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+
+        $this->actingAs($user)
+            ->get(route('quotation.show-preplist', ['preplist' => $preplist->id]))
+            ->assertOk()
+            ->assertSee('On PO');
+
+        $poQueries = collect(DB::getQueryLog())
+            ->filter(fn (array $query) => str_contains($query['query'], 'purchase_order_items'))
+            ->count();
+
+        DB::disableQueryLog();
+
+        $this->assertLessThanOrEqual(2, $poQueries, 'on-PO marks should be preloaded, not queried per offer cell');
     }
 
     public function test_preplist_comparison_page_shows_empty_state_without_quotations(): void
