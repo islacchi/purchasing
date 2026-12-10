@@ -90,8 +90,9 @@ class SettingsController extends Controller
             ->when($filterAction !== 'all', fn ($query) => $query->where('action', $filterAction))
             ->when($filterModule !== 'all', fn ($query) => $query->where('module', $filterModule))
             ->when($filterUser !== 'all', fn ($query) => $query->where('user_name', $filterUser))
-            ->when($fromDate !== null, fn ($query) => $query->whereDate('created_at', '>=', $fromDate))
-            ->when($toDate !== null, fn ($query) => $query->whereDate('created_at', '<=', $toDate))
+            // Plain range bounds (not whereDate) keep the created_at index usable.
+            ->when($fromDate !== null, fn ($query) => $query->where('created_at', '>=', $fromDate.' 00:00:00'))
+            ->when($toDate !== null, fn ($query) => $query->where('created_at', '<=', $toDate.' 23:59:59'))
             ->latest('created_at')
             ->paginate($perPage)
             ->withQueryString();
@@ -106,8 +107,10 @@ class SettingsController extends Controller
             'record' => $log->record_label,
         ]);
 
-        $modules = ActivityLog::query()->distinct()->orderBy('module')->pluck('module');
-        $users = ActivityLog::query()->distinct()->orderBy('user_name')->pluck('user_name');
+        // The filter lists change rarely; a short cache keeps two DISTINCT
+        // scans off every page view as the trail grows.
+        $modules = Cache::remember('activity-log:modules', now()->addMinutes(5), fn () => ActivityLog::query()->distinct()->orderBy('module')->pluck('module'));
+        $users = Cache::remember('activity-log:users', now()->addMinutes(5), fn () => ActivityLog::query()->distinct()->orderBy('user_name')->pluck('user_name'));
 
         return view('settings.logs', compact(
             'activityLogs',

@@ -150,6 +150,37 @@ class ActivityLogTest extends TestCase
             ->assertSee('was not recognized');
     }
 
+    public function test_settings_logs_date_range_includes_the_whole_end_day(): void
+    {
+        $user = $this->admin();
+        $base = [
+            'user_id' => $user->id,
+            'user_name' => $user->name,
+            'role_name' => 'Administrator',
+            'action' => 'Created',
+            'module' => 'Entities',
+            'subject_type' => 'App\\Models\\Supplier',
+            'subject_id' => 1,
+        ];
+
+        ActivityLog::create($base + [
+            'record_label' => 'Old record',
+            'created_at' => now()->subDays(2)->setTime(8, 0),
+        ]);
+        ActivityLog::create($base + [
+            'record_label' => 'Late record',
+            'created_at' => now()->setTime(23, 30),
+        ]);
+
+        $today = now()->toDateString();
+
+        $this->actingAs($user)
+            ->get(route('settings.logs', ['from_date' => $today, 'to_date' => $today]))
+            ->assertOk()
+            ->assertSee('Late record')
+            ->assertDontSee('Old record');
+    }
+
     public function test_failed_preplist_create_writes_no_activity_log_row(): void
     {
         $user = $this->admin();
