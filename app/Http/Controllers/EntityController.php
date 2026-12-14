@@ -167,10 +167,6 @@ class EntityController extends Controller
 
         $validated = $request->validate($this->rules($type, null));
 
-        if ($type === 'supplier') {
-            $this->assertNoOnlyTrashedSupplier($validated['name']);
-        }
-
         $record = DB::transaction(function () use ($type, $validated) {
             $record = $type === 'procuring_entity'
                 ? ProcuringEntity::query()->create($validated)
@@ -220,10 +216,6 @@ class EntityController extends Controller
         $request->merge(['name' => trim((string) $request->input('name', ''))]);
 
         $validated = $request->validate($this->rules($type, (int) $id));
-
-        if ($type === 'supplier') {
-            $this->assertNoOnlyTrashedSupplier($validated['name']);
-        }
 
         DB::transaction(function () use ($record, $validated) {
             $record->update($validated);
@@ -285,15 +277,6 @@ class EntityController extends Controller
     }
 
     /**
-     * Supplier name uniqueness is enforced by the database unique index, so no
-     * extra trashed-supplier check is needed now that soft deletes are removed.
-     */
-    private function assertNoOnlyTrashedSupplier(string $name): void
-    {
-        // Intentionally empty — soft deletes removed; unique index is the guard.
-    }
-
-    /**
      * Validate the request for the selected entity type.
      */
     private function rules(string $type, ?int $ignoreId = null): array
@@ -312,6 +295,7 @@ class EntityController extends Controller
                         'Rural Health Unit',
                         'Non Government Organization',
                         'Government Agency',
+                        'Local Government Unit',
                     ]),
                 ],
                 'address' => ['nullable', 'string', 'max:255'],
@@ -327,8 +311,8 @@ class EntityController extends Controller
                 'string',
                 'max:255',
                 $ignoreId === null
-                    ? Rule::unique('suppliers', 'name')->withoutTrashed()
-                    : Rule::unique('suppliers', 'name')->withoutTrashed()->ignore($ignoreId),
+                    ? Rule::unique('suppliers', 'name')
+                    : Rule::unique('suppliers', 'name')->ignore($ignoreId),
             ],
             'address' => ['nullable', 'string', 'max:255'],
             'contact_person' => ['nullable', 'string', 'max:255'],

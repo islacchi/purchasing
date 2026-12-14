@@ -267,4 +267,20 @@ class EntityTest extends TestCase
             'id' => $supplier->id,
         ]);
     }
+
+    public function test_a_supplier_name_can_be_reused_after_deletion(): void
+    {
+        $supplier = Supplier::create(['name' => 'NINE LIVES PHARMA']);
+
+        $this->actingAs($this->admin())
+            ->delete(route('entities.destroy', ['type' => 'supplier', 'id' => $supplier->id]))
+            ->assertRedirect(route('entities', ['tab' => 'suppliers']));
+
+        $this->actingAs($this->admin())
+            ->post(route('entities.store', ['type' => 'supplier']), ['name' => 'NINE LIVES PHARMA'])
+            ->assertRedirect(route('entities', ['tab' => 'suppliers']))
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('suppliers', ['name' => 'NINE LIVES PHARMA']);
+    }
 }

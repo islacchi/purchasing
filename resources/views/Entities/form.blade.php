@@ -25,6 +25,7 @@
                         'Rural Health Unit',
                         'Non Government Organization',
                         'Government Agency',
+                        'Local Government Unit',
                     ]],
                     ['name' => 'contact_person', 'label' => 'Contact person', 'type' => 'text', 'placeholder' => 'e.g. DR. R. VILLANUEVA'],
                     ['name' => 'contact_no', 'label' => 'Contact no.', 'type' => 'text', 'placeholder' => 'e.g. 032-123-4567'],

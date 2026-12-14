@@ -49,6 +49,7 @@ Everything is split by section. Start with the overview or jump straight in:
 
 | Section | File | What it covers |
 |---------|------|----------------|
+| **Complete documentation set** | [docs/PROJECT-DOCUMENTATION.docx](docs/PROJECT-DOCUMENTATION.docx) ([source .md](docs/PROJECT-DOCUMENTATION.md)) | All document types in one file: charter, BRD/PRD, scope & change log, SDD, wireframes & flows, interface specs, setup, test plan, runbook, user guide, release notes |
 | **Overview** | [docs/overview.md](docs/overview.md) | What the system does, modules, current state |
 | **Architecture** | [docs/architecture.md](docs/architecture.md) | Stack, request flow, support classes, repository layout |
 | **Workflow** | [docs/workflow.md](docs/workflow.md) | The procurement chain step by step |
