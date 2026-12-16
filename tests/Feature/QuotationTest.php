@@ -1751,7 +1751,11 @@ class QuotationTest extends TestCase
             ->assertSee('Supplier vs supplier')
             ->assertSee('vs Unit Cost')
             ->assertSee('vs Quoted Price')
-            ->assertSee('General');
+            ->assertSee('General')
+            // Print comparison: project columns and the supplier-named headers.
+            ->assertSee('Project ref')
+            ->assertSee('Unit cost')
+            ->assertSee('Total quantity');
     }
 
     public function test_comparison_pivots_against_project_figures_and_general_summary(): void

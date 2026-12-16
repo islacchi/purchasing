@@ -891,14 +891,22 @@
 
         <table style="width:100%; border-collapse:collapse; font-size:8pt;">
             <thead>
+                @php
+                    $printHead = 'border:1px solid #000; padding:4pt; background:#b8cce4; color:#111; text-align:center; font-size:7pt; font-weight:700; text-transform:uppercase; vertical-align:middle;';
+                @endphp
                 <tr>
-                    <th style="border:1px solid #000; padding:4pt; background:#0e5266; color:#fff; text-align:left; font-size:7.5pt; text-transform:uppercase; letter-spacing:0.05em;">Item</th>
-                    <th style="border:1px solid #000; padding:4pt; background:#0e5266; color:#fff; text-align:right; font-size:7.5pt; text-transform:uppercase;">Qty</th>
-                    <th style="border:1px solid #000; padding:4pt; background:#0e5266; color:#fff; text-align:left; font-size:7.5pt; text-transform:uppercase;">Unit</th>
+                    <th style="{{ $printHead }}">Item</th>
+                    <th style="{{ $printHead }}">Brand</th>
+                    <th style="{{ $printHead }}">Project ref.</th>
+                    <th style="{{ $printHead }}">Unit cost</th>
+                    <th style="{{ $printHead }}">Quoted price</th>
+                    <th style="{{ $printHead }}">Unit</th>
+                    <th style="{{ $printHead }}">Qty</th>
+                    <th style="{{ $printHead }}">Total quantity</th>
                     @foreach ($sections as $section)
-                        <th style="border:1px solid #000; padding:4pt; background:#0e5266; color:#fff; text-align:left; font-size:7.5pt; text-transform:uppercase;">{{ $section['supplier'] }}</th>
+                        <th style="{{ $printHead }}">{{ $section['supplier'] }}</th>
                     @endforeach
-                    <th style="border:1px solid #000; padding:4pt; background:#0e5266; color:#fff; text-align:left; font-size:7.5pt; text-transform:uppercase;">Suggested</th>
+                    <th style="{{ $printHead }}">Suggested</th>
                 </tr>
             </thead>
             <tbody>
@@ -913,22 +921,69 @@
                         $printWinner = $winnerByItem->get($preplistItem->id);
                     @endphp
                     <tr>
-                        <td style="border:1px solid #000; padding:4pt; font-weight:600;">
+                        <td style="border:1px solid #000; padding:4pt; font-weight:600; vertical-align:top;">
                             {{ $printName }}
-                            @php
-                                $printProjectCost = $printWinner['project_unit_cost_per_piece'] ?? null;
-                                $printProjectQuoted = $printWinner['project_quoted_per_piece'] ?? null;
-                            @endphp
-                            @if ($printProjectCost !== null || $printProjectQuoted !== null)
-                                <br><span style="font-size:7pt; font-weight:400; color:#555;">Project
-                                @if ($printProjectCost !== null) cost {{ $peso($printProjectCost) }}/pc @endif
-                                @if ($printProjectCost !== null && $printProjectQuoted !== null) · @endif
-                                @if ($printProjectQuoted !== null) quoted {{ $peso($printProjectQuoted) }}/pc @endif
-                                </span>
+                        </td>
+                        @php
+                            $printReferences = $printWinner['project_references'] ?? [];
+                            $printProjectCost = $printWinner['project_unit_cost_per_piece'] ?? null;
+                            $printProjectQuoted = $printWinner['project_quoted_per_piece'] ?? null;
+                            $printCell = 'border:1px solid #000; padding:4pt; vertical-align:top; font-size:7pt;';
+                            // A dashed divider makes each compiled project's block
+                            // distinct when one item spans several projects.
+                            $printDivider = fn (bool $last) => $last
+                                ? ''
+                                : 'border-bottom:0.5pt dashed #999; margin-bottom:2pt; padding-bottom:2pt;';
+                        @endphp
+                        <td style="{{ $printCell }}">
+                            @forelse ($printReferences as $reference)
+                                <div style="{{ $printDivider($loop->last) }}">{{ $reference['brand'] ?: '—' }}</div>
+                            @empty
+                                <span style="color:#999;">—</span>
+                            @endforelse
+                        </td>
+                        <td style="{{ $printCell }}">
+                            @forelse ($printReferences as $reference)
+                                <div style="{{ $printDivider($loop->last) }}">{{ $reference['reference'] ?: $reference['title'] }}</div>
+                            @empty
+                                <span style="color:#999;">—</span>
+                            @endforelse
+                        </td>
+                        <td style="{{ $printCell }} text-align:right;">
+                            @forelse ($printReferences as $reference)
+                                <div style="{{ $printDivider($loop->last) }}">{{ $reference['unit_cost'] !== null ? $peso($reference['unit_cost']) : '—' }}</div>
+                            @empty
+                                <span style="color:#999;">—</span>
+                            @endforelse
+                            @if (count($printReferences) > 1 && $printProjectCost !== null)
+                                <div style="margin-top:2pt; padding-top:2pt; border-top:0.5pt solid #666; font-weight:700;">{{ $peso($printProjectCost) }}</div>
                             @endif
                         </td>
-                        <td style="border:1px solid #000; padding:4pt; text-align:right;">{{ $printQuantity }}</td>
-                        <td style="border:1px solid #000; padding:4pt;">{{ $printUnit }}</td>
+                        <td style="{{ $printCell }} text-align:right;">
+                            @forelse ($printReferences as $reference)
+                                <div style="{{ $printDivider($loop->last) }}">{{ $reference['quoted'] !== null ? $peso($reference['quoted']) : '—' }}</div>
+                            @empty
+                                <span style="color:#999;">—</span>
+                            @endforelse
+                            @if (count($printReferences) > 1 && $printProjectQuoted !== null)
+                                <div style="margin-top:2pt; padding-top:2pt; border-top:0.5pt solid #666; font-weight:700;">{{ $peso($printProjectQuoted) }}</div>
+                            @endif
+                        </td>
+                        <td style="{{ $printCell }}">{{ $printUnit }}</td>
+                        <td style="{{ $printCell }} text-align:right;">
+                            @forelse ($printReferences as $reference)
+                                <div style="{{ $printDivider($loop->last) }}">{{ number_format($reference['qty']) }}</div>
+                            @empty
+                                <span style="color:#999;">—</span>
+                            @endforelse
+                        </td>
+                        <td style="{{ $printCell }} text-align:right;">
+                            <div style="font-weight:700;">{{ number_format($printQuantity) }}</div>
+                            <div style="color:#555;">{{ $printUnit }}</div>
+                            @if ($preplistItem->remainingPieces() !== (int) $printQuantity)
+                                <div style="color:#555;">{{ number_format($preplistItem->remainingPieces()) }} pcs</div>
+                            @endif
+                        </td>
                         @foreach ($sections as $section)
                             @php
                                 $printLine = $section['lines'][$preplistItem->id] ?? null;

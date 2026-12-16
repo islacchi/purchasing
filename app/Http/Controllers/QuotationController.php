@@ -181,7 +181,7 @@ class QuotationController extends Controller
      * quoted price. A project with several source lines gets the
      * piece-weighted price for each figure.
      *
-     * @return array<int, array{project_id: int, title: string, reference: ?string, pieces: int, unit_cost: ?float, quoted: ?float}>
+     * @return array<int, array{project_id: int, title: string, reference: ?string, brand: string, pieces: int, qty: int, unit_cost: ?float, quoted: ?float}>
      */
     private function projectReferences(PreplistItem $preplistItem): array
     {
@@ -211,11 +211,23 @@ class QuotationController extends Controller
                     return $weight > 0 ? $weighted / $weight : null;
                 };
 
+                $brands = $group
+                    ->map(fn ($source) => trim((string) $source->projectItem?->brand))
+                    ->filter()
+                    ->unique()
+                    ->values();
+
+                $qty = $preplistItem->hasMixedBoxSizes()
+                    ? $pieces
+                    : (int) $group->sum(fn ($source) => $preplistItem->sourceDisplayQuantity($source));
+
                 return [
                     'project_id' => (int) $first?->project_id,
                     'title' => $first?->project?->title ?? 'Project removed',
                     'reference' => $first?->project?->reference_no,
+                    'brand' => $brands->implode(', '),
                     'pieces' => $pieces,
+                    'qty' => $qty,
                     'unit_cost' => $perPiece('unit_cost'),
                     'quoted' => $perPiece('awarded_unit_price'),
                 ];
