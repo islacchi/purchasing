@@ -57,6 +57,7 @@
                     'box_size' => $preplistItem->sourceBoxSize($source),
                     'inherited_box_size' => $preplistItem->sourceInheritsBoxSize($source),
                     'unit' => $preplistItem->sourceDisplayUnit($source),
+                    'brand' => trim((string) ($source->projectItem?->brand ?? '')),
                 ];
             });
 
@@ -291,6 +292,9 @@
                                                 <span class="text-amber-700">inherits {{ $source['box_size'] }}/box from another project</span>
                                             @endif
                                             · <span class="text-gray-700">{{ $source['name'] }}</span> · <span class="text-gray-500">{{ $source['reference'] }}</span>
+                                            @if ($source['brand'] !== '')
+                                                · <span class="text-gray-500">Brand: <span class="font-medium text-gray-700">{{ $source['brand'] }}</span></span>
+                                            @endif
                                         </td>
                                     </tr>
                                 @endforeach

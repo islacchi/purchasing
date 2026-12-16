@@ -485,6 +485,34 @@ class PreplistTest extends TestCase
             ->assertSee($preplist->created_at->format('M d, Y g:i A'));
     }
 
+    public function test_preplist_shows_the_source_brand_when_recorded(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity);
+        $branded = $this->projectItem($project, $this->item(), ['brand' => 'Acme Pharma']);
+        $plain = $this->projectItem($project, $this->item(['name' => 'Plain Item']), ['brand' => null]);
+
+        $preplist = $this->compile($user, [
+            'name' => 'Branded batch',
+            'sources' => [$branded->id, $plain->id],
+            'shelf_life' => [$branded->id => 0, $plain->id => 0],
+        ]);
+
+        // The detail page's source breakdown names the brand only when set.
+        $this->actingAs($user)
+            ->get(route('preplist.show', ['preplist' => $preplist->id]))
+            ->assertOk()
+            ->assertSee('Brand:')
+            ->assertSee('Acme Pharma');
+
+        // The compile form lists it beside the item too.
+        $this->actingAs($user)
+            ->get(route('preplist.edit', ['preplist' => $preplist->id]))
+            ->assertOk()
+            ->assertSee('Acme Pharma');
+    }
+
     public function test_preplist_notes_can_be_updated_from_the_detail_page(): void
     {
         $user = $this->admin();

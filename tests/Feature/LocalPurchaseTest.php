@@ -48,9 +48,9 @@ class LocalPurchaseTest extends TestCase
         ], $overrides));
     }
 
-    private function project(User $user, ProcuringEntity $entity): Project
+    private function project(User $user, ProcuringEntity $entity, array $overrides = []): Project
     {
-        return Project::create([
+        return Project::create(array_merge([
             'procuring_entity_id' => $entity->id,
             'created_by' => $user->id,
             'title' => 'Purchase of pharma supplies',
@@ -59,7 +59,7 @@ class LocalPurchaseTest extends TestCase
             'amount_awarded' => 482000.00,
             'date_awarded' => '2026-07-03',
             'delivery_days' => 30,
-        ]);
+        ], $overrides));
     }
 
     private function item(array $overrides = []): Item
@@ -1100,6 +1100,7 @@ class LocalPurchaseTest extends TestCase
         $supplier = Supplier::create(['name' => 'Bohol Cash Store']);
         $f = $this->fixture($user);
         $preplistItem = $f['preplistItem'];
+        $f['projectItem']->update(['brand' => 'Acme Brand']);
 
         $this->actingAs($user)
             ->post(route('preplist.local-purchase.store', ['preplist' => $f['preplist']->id]), [
@@ -1109,22 +1110,6 @@ class LocalPurchaseTest extends TestCase
             ])->assertSessionHasNoErrors();
 
         $po = PurchaseOrder::query()->latest('id')->firstOrFail();
-
-        $po->items()->firstOrFail()->update(['brand' => 'BrandExcel']);
-
-        // The same item is also sourced from another project with a different
-        // unit cost: the workbook must show both, not an average.
-        $otherSource = $this->projectItem(
-            $this->project($user, $this->entity(['name' => 'DOH Bohol'])),
-            $f['item'],
-            ['unit_cost' => 280.00],
-        );
-
-        PreplistItemSource::create([
-            'preplist_item_id' => $f['preplistItem']->id,
-            'project_item_id' => $otherSource->id,
-            'qty' => 0,
-        ]);
 
         // Drop any workbook cached by an earlier test run so the download
         // rebuilds from the current code.
@@ -1138,7 +1123,6 @@ class LocalPurchaseTest extends TestCase
         $this->assertStringContainsString('spreadsheetml.sheet', (string) $response->headers->get('Content-Type'));
         $this->assertStringContainsString($po->po_number, (string) $response->headers->get('Content-Disposition'));
 
-        // Local purchases keep the internal quoted-price column.
         $path = 'po-workbooks/'.$po->po_number.'.xlsx';
         $this->assertTrue(Storage::disk('local')->exists($path));
 
@@ -1148,17 +1132,94 @@ class LocalPurchaseTest extends TestCase
         $zip->close();
 
         $this->assertIsString($sheetXml);
-        $this->assertStringContainsString('Quoted Price', $sheetXml);
-        $this->assertMatchesRegularExpression('/<c r="I\d+"/', $sheetXml);
-        $this->assertStringContainsString('305.00', $sheetXml);
-        $this->assertStringContainsString('Brand: BrandExcel', $sheetXml);
 
-        // The project unit cost rides along in the next column, one value per
-        // source project.
-        $this->assertStringContainsString('Unit Cost', $sheetXml);
-        $this->assertMatchesRegularExpression('/<c r="J\d+"/', $sheetXml);
+        // The local layout carries the full internal column set.
+        foreach ([
+            'Item Description',
+            'Project Reference',
+            'Project Requirements',
+            'Quoted Price',
+            'Average Quoted Price',
+            'Brand for Unit Cost',
+            'Unit Cost',
+            'Average Unit Cost',
+            'Actual brand bought',
+            'Unit Price (PHP)',
+            'Amount (PHP)',
+        ] as $header) {
+            $this->assertStringContainsString($header, $sheetXml);
+        }
+
+        $this->assertStringContainsString('RF-2026-0042', $sheetXml);
+        $this->assertStringContainsString('305.00', $sheetXml); // quoted price
+        $this->assertStringContainsString('320.00', $sheetXml); // unit cost
+        $this->assertStringContainsString('Acme Brand', $sheetXml);
+    }
+
+    public function test_local_purchase_workbook_lists_each_project_with_its_reference_price_and_qty(): void
+    {
+        $user = $this->admin();
+        $supplier = Supplier::create(['name' => 'Bohol Cash Store']);
+        $f = $this->fixture($user);
+
+        // A second project sources the same prep-list item.
+        $otherProject = $this->project(
+            $user,
+            $this->entity(['name' => 'DOH Bohol']),
+            ['reference_no' => 'RF-2026-0099'],
+        );
+        $otherSource = $this->projectItem($otherProject, $f['item'], [
+            'quantity' => 30,
+            'unit_cost' => 280.00,
+            'awarded_unit_price' => 290.00,
+        ]);
+
+        PreplistItemSource::create([
+            'preplist_item_id' => $f['preplistItem']->id,
+            'project_item_id' => $otherSource->id,
+            'qty' => 0,
+        ]);
+
+        // Buy the whole remaining need (50 + 30 = 80) so the PO allocates
+        // 50 to the first project and 30 to the second.
+        $this->actingAs($user)
+            ->post(route('preplist.local-purchase.store', ['preplist' => $f['preplist']->id]), [
+                'supplier_id' => $supplier->id,
+                'selected' => [$f['preplistItem']->id],
+                'lines' => [$f['preplistItem']->id => ['qty' => 80, 'unit_price' => '12.00']],
+            ])->assertSessionHasNoErrors();
+
+        $po = PurchaseOrder::query()->latest('id')->firstOrFail();
+
+        $response = $this->actingAs($user)
+            ->get(route('purchase-order.workbook', ['purchaseOrder' => $po->id]));
+
+        $response->assertOk();
+
+        $path = 'po-workbooks/'.$po->po_number.'.xlsx';
+
+        $zip = new \ZipArchive;
+        $zip->open(Storage::disk('local')->path($path));
+        $sheetXml = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+
+        $this->assertIsString($sheetXml);
+        $this->assertStringContainsString('Project Reference', $sheetXml);
+        $this->assertStringContainsString('Project Requirements', $sheetXml);
+
+        // One row per project, each with its own reference, quoted price,
+        // unit cost and requirement - not one averaged line.
+        $this->assertStringContainsString('RF-2026-0042', $sheetXml);
+        $this->assertStringContainsString('RF-2026-0099', $sheetXml);
+        $this->assertStringContainsString('305.00', $sheetXml);
+        $this->assertStringContainsString('290.00', $sheetXml);
+        $this->assertStringContainsString('297.50', $sheetXml); // average quoted price
         $this->assertStringContainsString('320.00', $sheetXml);
         $this->assertStringContainsString('280.00', $sheetXml);
+        $this->assertStringContainsString('300.00', $sheetXml); // average unit cost
+        $this->assertStringContainsString('>50</t>', $sheetXml);
+        $this->assertStringContainsString('>30</t>', $sheetXml);
+        $this->assertStringContainsString('>80</t>', $sheetXml); // total qty
     }
 
     public function test_bought_records_the_brand_on_the_receipt_and_the_line(): void

@@ -270,7 +270,7 @@
                                                value="{{ $projectItem->id }}"
                                                class="item-check w-4 h-4 shrink-0 cursor-pointer rounded border-gray-300 accent-[#2a7a94] text-[#2a7a94] focus:ring-teal-300"
                                                {{ $isSelected ? 'checked' : '' }}>
-                                        <span class="item-name min-w-0 truncate text-xs text-gray-700" title="{{ $projectItem->item?->name ?? 'Item' }}">{{ $projectItem->item?->name ?? 'Item' }}</span>
+                                        <span class="item-name min-w-0 truncate text-xs text-gray-700" title="{{ $projectItem->item?->name ?? 'Item' }}{{ $projectItem->brand ? ' · '.$projectItem->brand : '' }}">{{ $projectItem->item?->name ?? 'Item' }}@if ($projectItem->brand) <span class="text-gray-400">· {{ $projectItem->brand }}</span>@endif</span>
                                         @if ($isFulfilled)
                                             <span class="inline-flex items-center justify-self-start whitespace-nowrap rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-green-700">Fulfilled</span>
                                         @elseif ($projectItem->isPartiallyFulfilled())
