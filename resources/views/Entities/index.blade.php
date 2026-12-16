@@ -11,6 +11,9 @@
             ($entityType ?? '') !== '' ? $entityType : null,
             ($linked ?? '') !== '' ? $linked : null,
         ])->filter()->count();
+        $supplierActiveFilters = collect([
+            ($supplierActivity ?? '') !== '' ? $supplierActivity : null,
+        ])->filter()->count();
     @endphp
 
     {{-- Flex column: header and tabs stay put, the table inside each tab scrolls. --}}
@@ -225,15 +228,71 @@
     <div class="tab-panel{{ $activeTab === 'suppliers' ? ' flex' : ' hidden' }} min-h-0 flex-1 flex-col" id="tab-panel-suppliers" data-panel="suppliers">
         {{-- Toolbar --}}
         <div class="mb-4 flex shrink-0 items-center justify-between gap-4">
-            <div class="flex items-center gap-3 flex-1">
-                <div class="relative max-w-md w-full">
-                    <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
-                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m21 21-4.35-4.35M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z"/>
+            <div class="flex flex-wrap items-center gap-3 flex-1 min-w-0">
+                <form method="GET" action="{{ route('entities') }}" class="flex max-w-xl w-full items-center gap-2">
+                    <input type="hidden" name="tab" value="suppliers">
+                    <div class="relative min-w-0 flex-1">
+                        <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m21 21-4.35-4.35M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z"/>
+                            </svg>
+                        </span>
+                        <input type="text" name="q" value="{{ $search ?? '' }}" placeholder="Search suppliers..."
+                               class="h-9 w-full rounded-lg border border-gray-200 bg-white pl-10 pr-4 text-sm text-gray-700 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-teal-300">
+                    </div>
+                </form>
+
+                {{-- Filter dropdown: history · page size --}}
+                <div id="suppliersFilterWrap" class="relative">
+                    <button type="button" id="suppliersFilterBtn" aria-haspopup="true" aria-expanded="false" aria-controls="suppliersFilterMenu"
+                            class="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
+                        <svg class="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 4h18M6 9h12M10 14h4"/>
                         </svg>
-                    </span>
-                    <input type="text" data-entity-search="suppliers" placeholder="Search suppliers…"
-                           class="h-9 w-full rounded-lg border border-gray-200 bg-white pl-10 pr-4 text-sm text-gray-700 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-teal-300">
+                        <span>Filter</span>
+                        @if ($supplierActiveFilters > 0)
+                            <span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#2a7a94] px-1 text-[10px] font-bold text-white">{{ $supplierActiveFilters }}</span>
+                        @endif
+                        <svg class="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m19 9-7 7-7-7"/>
+                        </svg>
+                    </button>
+
+                    <div id="suppliersFilterMenu" data-anim-drop role="group" aria-labelledby="suppliersFilterBtn" aria-hidden="true"
+                         class="hidden absolute left-0 top-full mt-2 z-10 w-64 rounded-lg border border-gray-200 bg-white py-2 shadow-lg">
+                        <form method="GET" action="{{ route('entities') }}" id="suppliersFilterForm" class="space-y-2 px-2">
+                            <input type="hidden" name="tab" value="suppliers">
+                            <input type="hidden" name="q" value="{{ $search ?? '' }}">
+
+                            <div>
+                                <label for="suppliersActivity" class="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-gray-500">History</label>
+                                <select id="suppliersActivity" name="supplier_activity" aria-label="Filter by supplier history" onchange="this.form.requestSubmit()"
+                                        class="w-full rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-300">
+                                    <option value="">All suppliers</option>
+                                    <option value="quoted" @selected($supplierActivity === 'quoted')>Has quotations</option>
+                                    <option value="ordered" @selected($supplierActivity === 'ordered')>Has purchase orders</option>
+                                    <option value="none" @selected($supplierActivity === 'none')>No activity yet</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label for="suppliersPerPage" class="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-gray-500">Items per page</label>
+                                <select id="suppliersPerPage" name="per_page" aria-label="Suppliers per page" onchange="this.form.requestSubmit()"
+                                        class="w-full rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-300">
+                                    @foreach (\App\Support\Pagination::options() as $value => $label)
+                                        <option value="{{ $value }}" @selected($perPage === $value)>{{ $value }} / page</option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            @if ($supplierActiveFilters > 0 || ($search ?? '') !== '')
+                                <a href="{{ route('entities', ['tab' => 'suppliers']) }}"
+                                   class="mt-1 flex items-center justify-center rounded-md border border-gray-200 px-2 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">
+                                    Clear filters
+                                </a>
+                            @endif
+                        </form>
+                    </div>
                 </div>
             </div>
             @if (auth()->user()?->canModule('entities', 'manage'))
@@ -320,19 +379,21 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="5" class="px-6 py-10 text-center text-sm text-gray-500">No suppliers found.</td>
+                            <td colspan="5" class="px-6 py-10 text-center text-sm text-gray-500">
+                                {{ ($search ?? '') !== '' || $supplierActiveFilters > 0 ? 'No suppliers match the current filters.' : 'No suppliers found.' }}
+                            </td>
                         </tr>
                     @endforelse
-                        <tr class="search-empty hidden">
-                            <td colspan="5" class="px-6 py-10 text-center text-sm text-gray-400">No matches for your search.</td>
-                        </tr>
                 </tbody>
             </table>
             </div>
             <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-gray-200 px-4 py-2 text-[11px] text-gray-500">
-                <span>{{ count($suppliers) }} supplier{{ count($suppliers) === 1 ? '' : 's' }}</span>
+                <span>Showing {{ $suppliers->firstItem() ?? 0 }}-{{ $suppliers->lastItem() ?? 0 }} of {{ $suppliers->total() }} suppliers</span>
                 <span>Click a row for its profile</span>
             </div>
+            @if ($suppliers->hasPages())
+                <div class="border-t border-gray-200 px-4 py-3">{{ $suppliers->links() }}</div>
+            @endif
         </div>
     </div>
     </div>{{-- /flex column --}}
@@ -451,25 +512,6 @@
                 });
             });
 
-            // Client-side filter: live-narrow rows within each tab panel.
-            document.querySelectorAll('[data-entity-search]').forEach(function (input) {
-                input.addEventListener('input', function () {
-                    const panel = input.closest('.tab-panel');
-                    if (!panel) return;
-                    const query = String(input.value || '').trim().toLowerCase();
-                    let visible = 0;
-                    panel.querySelectorAll('tbody tr[data-href]').forEach(function (row) {
-                        const match = query === '' || row.textContent.toLowerCase().includes(query);
-                        row.classList.toggle('hidden', !match);
-                        if (match) visible++;
-                    });
-                    const emptyMatch = panel.querySelector('.search-empty');
-                    if (emptyMatch) {
-                        emptyMatch.classList.toggle('hidden', !(query !== '' && visible === 0));
-                    }
-                });
-            });
-
             document.querySelectorAll('tr[data-href]').forEach(function (row) {
                 row.addEventListener('click', function (e) {
                     if (e.target.closest('.dropdown-trigger') || e.target.closest('.dropdown-menu')) {
@@ -482,39 +524,45 @@
     </script>
 
     <script>
-        // Filter dropdown for the procuring-entities tab: open/close,
-        // Escape and click-outside.
+        // Filter dropdowns on both tabs: open/close, Escape and click-outside.
         (function () {
-            const wrap = document.getElementById('entitiesFilterWrap');
-            const btn = document.getElementById('entitiesFilterBtn');
-            const menu = document.getElementById('entitiesFilterMenu');
-            if (!wrap || !btn || !menu) return;
+            const pairs = [
+                ['entitiesFilterWrap', 'entitiesFilterBtn', 'entitiesFilterMenu'],
+                ['suppliersFilterWrap', 'suppliersFilterBtn', 'suppliersFilterMenu'],
+            ];
 
-            function close(fast) {
-                AppAnims.closeDrop(menu, function () {
-                    btn.setAttribute('aria-expanded', 'false');
-                    menu.setAttribute('aria-hidden', 'true');
-                }, fast !== false);
-            }
+            pairs.forEach(function (ids) {
+                const wrap = document.getElementById(ids[0]);
+                const btn = document.getElementById(ids[1]);
+                const menu = document.getElementById(ids[2]);
+                if (!wrap || !btn || !menu) return;
 
-            btn.addEventListener('click', function (event) {
-                event.stopPropagation();
-                const hidden = menu.classList.contains('hidden') || menu.dataset.animClosing === '1';
-
-                if (hidden) {
-                    AppAnims.openDrop(menu);
-                    btn.setAttribute('aria-expanded', 'true');
-                    menu.setAttribute('aria-hidden', 'false');
-                } else {
-                    close(false);
+                function close(fast) {
+                    AppAnims.closeDrop(menu, function () {
+                        btn.setAttribute('aria-expanded', 'false');
+                        menu.setAttribute('aria-hidden', 'true');
+                    }, fast !== false);
                 }
-            });
 
-            document.addEventListener('click', function (event) {
-                if (!wrap.contains(event.target)) close(true);
-            });
-            document.addEventListener('keydown', function (event) {
-                if (event.key === 'Escape') close(true);
+                btn.addEventListener('click', function (event) {
+                    event.stopPropagation();
+                    const hidden = menu.classList.contains('hidden') || menu.dataset.animClosing === '1';
+
+                    if (hidden) {
+                        AppAnims.openDrop(menu);
+                        btn.setAttribute('aria-expanded', 'true');
+                        menu.setAttribute('aria-hidden', 'false');
+                    } else {
+                        close(false);
+                    }
+                });
+
+                document.addEventListener('click', function (event) {
+                    if (!wrap.contains(event.target)) close(true);
+                });
+                document.addEventListener('keydown', function (event) {
+                    if (event.key === 'Escape') close(true);
+                });
             });
         })();
     </script>

@@ -41,6 +41,7 @@ class EntityController extends Controller
         $search = trim((string) $request->query('q', ''));
         $entityType = trim((string) $request->query('entity_type', ''));
         $linked = trim((string) $request->query('linked', ''));
+        $supplierActivity = trim((string) $request->query('supplier_activity', ''));
         $perPage = Pagination::perPage($request, 10);
 
         $entities = ProcuringEntity::query()
@@ -63,8 +64,23 @@ class EntityController extends Controller
             ->withQueryString();
 
         $suppliers = Supplier::query()
+            ->withCount(['quotations', 'purchaseOrders'])
+            ->when($search !== '', function ($query) use ($search) {
+                $like = '%'.$search.'%';
+                $query->where(function ($query) use ($like) {
+                    $query->where('name', 'like', $like)
+                        ->orWhere('address', 'like', $like)
+                        ->orWhere('contact_person', 'like', $like)
+                        ->orWhere('contact_no', 'like', $like)
+                        ->orWhere('email', 'like', $like);
+                });
+            })
+            ->when($supplierActivity === 'quoted', fn ($query) => $query->has('quotations'))
+            ->when($supplierActivity === 'ordered', fn ($query) => $query->has('purchaseOrders'))
+            ->when($supplierActivity === 'none', fn ($query) => $query->doesntHave('quotations')->doesntHave('purchaseOrders'))
             ->orderBy('name')
-            ->get();
+            ->paginate($perPage)
+            ->withQueryString();
 
         return view('Entities.index', compact(
             'entities',
@@ -72,6 +88,7 @@ class EntityController extends Controller
             'search',
             'entityType',
             'linked',
+            'supplierActivity',
             'perPage',
         ) + ['entityTypes' => self::ENTITY_TYPES]);
     }

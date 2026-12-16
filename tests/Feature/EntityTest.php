@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Preplist;
 use App\Models\ProcuringEntity;
+use App\Models\Quotation;
 use App\Models\Supplier;
 use App\Models\User;
 use Database\Seeders\AdminUserSeeder;
@@ -330,5 +332,61 @@ class EntityTest extends TestCase
             ->get(route('entities', ['tab' => 'entities', 'per_page' => 5, 'page' => 2]))
             ->assertOk()
             ->assertSee('Showing 6-10 of 12');
+    }
+
+    public function test_suppliers_are_alphabetical_searchable_and_filterable(): void
+    {
+        $user = $this->admin();
+        $quoted = Supplier::create(['name' => 'Zeta Supplier']);
+        Supplier::create(['name' => 'Alpha Supplier']);
+        Supplier::create(['name' => 'Mid Supplier']);
+
+        $preplist = Preplist::create([
+            'created_by' => $user->id,
+            'name' => 'Supplier filter batch',
+            'reference_no' => 'PL-2026-9001',
+        ]);
+        Quotation::create([
+            'preplist_id' => $preplist->id,
+            'supplier_id' => $quoted->id,
+            'created_by' => $user->id,
+            'rfq_number' => 'RFQ-2026-9001',
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('entities', ['tab' => 'suppliers']))
+            ->assertOk()
+            ->assertSeeInOrder(['Alpha Supplier', 'Mid Supplier', 'Zeta Supplier']);
+
+        $this->actingAs($user)
+            ->get(route('entities', ['tab' => 'suppliers', 'q' => 'Zeta']))
+            ->assertOk()
+            ->assertSee('Zeta Supplier')
+            ->assertDontSee('Alpha Supplier');
+
+        $this->actingAs($user)
+            ->get(route('entities', ['tab' => 'suppliers', 'supplier_activity' => 'quoted']))
+            ->assertOk()
+            ->assertSee('Zeta Supplier')
+            ->assertDontSee('Alpha Supplier');
+    }
+
+    public function test_suppliers_paginate_with_the_page_size(): void
+    {
+        $user = $this->admin();
+
+        for ($i = 1; $i <= 12; $i++) {
+            Supplier::create(['name' => sprintf('Supplier %02d', $i)]);
+        }
+
+        $this->actingAs($user)
+            ->get(route('entities', ['tab' => 'suppliers', 'per_page' => 5]))
+            ->assertOk()
+            ->assertSee('Showing 1-5 of 12 suppliers');
+
+        $this->actingAs($user)
+            ->get(route('entities', ['tab' => 'suppliers', 'per_page' => 5, 'page' => 2]))
+            ->assertOk()
+            ->assertSee('Showing 6-10 of 12 suppliers');
     }
 }
