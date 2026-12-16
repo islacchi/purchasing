@@ -180,6 +180,125 @@
             </div>
         </div>
     @else
+        {{-- General comparison: how much to buy from whom to cover the whole requirement. --}}
+        @if ($compare === 'general')
+            <section class="mt-4 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-5 py-4">
+                    <div>
+                        <h3 class="text-sm font-bold text-gray-900">Best purchase summary</h3>
+                        <p class="mt-0.5 text-[11px] text-gray-500">Cheapest supplier per item, ordered in whole supplier boxes so the total requirement is covered.</p>
+                    </div>
+                    <span class="rounded-full bg-green-50 px-2.5 py-1 text-[10px] font-semibold text-green-800 ring-1 ring-green-200">
+                        Best basket {{ $peso($basketTotal) }}
+                    </span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full min-w-[900px]">
+                        <thead class="bg-gray-50">
+                            <tr class="text-left text-[10px] font-semibold uppercase tracking-wider text-gray-500">
+                                <th class="px-5 py-2.5">Item</th>
+                                <th class="px-3 py-2.5">Best supplier</th>
+                                <th class="px-3 py-2.5 text-right">Unit price</th>
+                                <th class="px-3 py-2.5 text-right">Need</th>
+                                <th class="px-3 py-2.5 text-right">Order</th>
+                                <th class="px-3 py-2.5 text-right">Covers</th>
+                                <th class="px-3 py-2.5 text-right">Extra</th>
+                                <th class="px-5 py-2.5 text-right">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100 text-sm">
+                            @forelse ($suggestions->filter(fn ($suggestion) => $suggestion['winner'] !== null) as $suggestion)
+                                <tr>
+                                    <td class="px-5 py-2.5">
+                                        <p class="font-medium text-gray-900">{{ $suggestion['name'] }}</p>
+                                        <p class="text-[10px] text-gray-500">{{ $suggestion['requested'] }} {{ $suggestion['unit'] }} requested</p>
+                                    </td>
+                                    <td class="px-3 py-2.5 text-gray-700">
+                                        {{ $suggestion['winner']['supplier'] }}
+                                        <span class="block text-[10px] text-gray-400">{{ $suggestion['winner']['rfq_number'] }}</span>
+                                    </td>
+                                    <td class="px-3 py-2.5 text-right tabular-nums text-gray-700">
+                                        {{ $suggestion['winner_box_price'] !== null ? $peso($suggestion['winner_box_price']) : '—' }}
+                                        <span class="block text-[10px] text-gray-400">{{ $suggestion['winner_effective_price'] !== null ? $peso($suggestion['winner_effective_price']).'/pc' : '' }}</span>
+                                    </td>
+                                    <td class="px-3 py-2.5 text-right tabular-nums text-gray-700">{{ number_format($suggestion['requested_pieces']) }} pcs</td>
+                                    <td class="px-3 py-2.5 text-right tabular-nums font-semibold text-gray-900">
+                                        {{ $suggestion['winner_boxes'] }}{{ $suggestion['winner_pack'] ? ' box'.($suggestion['winner_boxes'] === 1 ? '' : 'es').' of '.$suggestion['winner_pack'] : ' unit'.($suggestion['winner_boxes'] === 1 ? '' : 's') }}
+                                    </td>
+                                    <td class="px-3 py-2.5 text-right tabular-nums text-gray-700">{{ number_format($suggestion['winner_covered']) }} pcs</td>
+                                    <td class="px-3 py-2.5 text-right tabular-nums {{ $suggestion['winner_extra'] > 0 ? 'text-amber-700' : 'text-gray-400' }}">
+                                        {{ $suggestion['winner_extra'] > 0 ? '+'.number_format($suggestion['winner_extra']) : '—' }}
+                                    </td>
+                                    <td class="px-5 py-2.5 text-right tabular-nums font-semibold text-gray-900">{{ $suggestion['winner_total'] !== null ? $peso($suggestion['winner_total']) : '—' }}</td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="8" class="px-5 py-10 text-center text-sm text-gray-500">No priced quotes yet.</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                        @if ($suggestions->contains(fn ($suggestion) => $suggestion['winner_extra'] > 0))
+                            <tfoot class="border-t border-gray-200 bg-gray-50">
+                                <tr>
+                                    <td colspan="8" class="px-5 py-2.5 text-[10px] text-gray-500">
+                                        Ordering whole supplier boxes can overshoot the requirement (Extra); the surplus stays as on-hand stock.
+                                    </td>
+                                </tr>
+                            </tfoot>
+                        @endif
+                    </table>
+                </div>
+
+                <div class="border-t border-gray-200">
+                    <div class="px-5 py-3">
+                        <p class="text-[10px] font-bold uppercase tracking-widest text-gray-400">Per-project allocation of the best purchase</p>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full min-w-[900px]">
+                            <thead class="bg-gray-50">
+                                <tr class="text-left text-[10px] font-semibold uppercase tracking-wider text-gray-500">
+                                    <th class="px-5 py-2">Project</th>
+                                    <th class="px-3 py-2">Item</th>
+                                    <th class="px-3 py-2 text-right">Need</th>
+                                    <th class="px-3 py-2 text-right">≈ Order</th>
+                                    <th class="px-3 py-2 text-right">≈ Cost</th>
+                                    <th class="px-3 py-2 text-right">vs Cost</th>
+                                    <th class="px-5 py-2 text-right">vs Quoted</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100 text-xs">
+                                @foreach ($suggestions->filter(fn ($suggestion) => $suggestion['winner'] !== null && ! empty($suggestion['project_references'])) as $suggestion)
+                                    @php
+                                        $totalReferencePieces = (int) collect($suggestion['project_references'])->sum('pieces');
+                                        $coveredPieces = (int) ($suggestion['winner_covered'] ?? 0);
+                                        $winnerTotal = (float) ($suggestion['winner_total'] ?? 0);
+                                        $winnerPerPiece = $suggestion['winner_effective_price'] !== null ? (float) $suggestion['winner_effective_price'] : null;
+                                    @endphp
+                                    @foreach ($suggestion['project_references'] as $reference)
+                                        @php
+                                            $sharePieces = $totalReferencePieces > 0 ? (int) round($coveredPieces * $reference['pieces'] / $totalReferencePieces) : 0;
+                                            $estimatedCost = $totalReferencePieces > 0 ? $winnerTotal * $reference['pieces'] / $totalReferencePieces : 0;
+                                            $vsCost = $winnerPerPiece !== null && $reference['unit_cost'] ? (($winnerPerPiece - $reference['unit_cost']) / $reference['unit_cost']) * 100 : null;
+                                            $vsQuoted = $winnerPerPiece !== null && $reference['quoted'] ? (($winnerPerPiece - $reference['quoted']) / $reference['quoted']) * 100 : null;
+                                        @endphp
+                                        <tr>
+                                            <td class="px-5 py-2 font-medium text-gray-700">{{ $reference['reference'] ?? $reference['title'] }}</td>
+                                            <td class="px-3 py-2 text-gray-600">{{ $suggestion['name'] }}</td>
+                                            <td class="px-3 py-2 text-right tabular-nums text-gray-600">{{ number_format($reference['pieces']) }} pcs</td>
+                                            <td class="px-3 py-2 text-right tabular-nums text-gray-600">≈ {{ number_format($sharePieces) }} pcs</td>
+                                            <td class="px-3 py-2 text-right tabular-nums text-gray-800">{{ $peso($estimatedCost) }}</td>
+                                            <td class="px-3 py-2 text-right tabular-nums {{ $vsCost !== null && $vsCost > 0 ? 'text-red-600' : 'text-green-700' }}">{{ $vsCost === null ? '—' : ($vsCost <= 0 ? '-' : '+').number_format(abs($vsCost), 0).'%' }}</td>
+                                            <td class="px-5 py-2 text-right tabular-nums {{ $vsQuoted !== null && $vsQuoted > 0 ? 'text-red-600' : 'text-green-700' }}">{{ $vsQuoted === null ? '—' : ($vsQuoted <= 0 ? '-' : '+').number_format(abs($vsQuoted), 0).'%' }}</td>
+                                        </tr>
+                                    @endforeach
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        @endif
+
         {{-- Supplier comparison board --}}
         <section class="mt-4 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
             <div class="flex flex-col gap-3 border-b border-gray-200 px-5 py-4 xl:flex-row xl:items-center xl:justify-between">
@@ -205,6 +324,22 @@
                         </svg>
                     </button>
                 </div>
+            </div>
+
+            {{-- What the columns are compared against. --}}
+            <div class="flex flex-wrap items-center gap-1.5 border-b border-gray-100 bg-gray-50/60 px-5 py-2">
+                <span class="mr-1 text-[10px] font-semibold uppercase tracking-wider text-gray-400">Compare</span>
+                @foreach ([
+                    'supplier' => 'Supplier vs supplier',
+                    'unit_cost' => 'vs Unit Cost',
+                    'quoted' => 'vs Quoted Price',
+                    'general' => 'General',
+                ] as $modeKey => $modeLabel)
+                    <a href="{{ route('quotation.show-preplist', ['preplist' => $preplist->id, 'compare' => $modeKey]) }}"
+                       class="rounded-md px-2.5 py-1 text-[10px] font-semibold transition-colors {{ $compare === $modeKey ? 'bg-[#0e5266] text-white shadow-sm' : 'bg-white text-gray-500 ring-1 ring-gray-200 hover:text-gray-700' }}">
+                        {{ $modeLabel }}
+                    </a>
+                @endforeach
             </div>
 
             <div class="max-h-[72vh] overflow-auto">
@@ -267,12 +402,35 @@
                                             <span class="text-gray-300">·</span> Box of {{ $itemBox }}
                                         @endif
                                     </p>
+                                    @php
+                                        $projectReferences = $suggestion['project_references'] ?? [];
+                                    @endphp
+                                    @if ($projectReferences !== [])
+                                        <div class="mt-1 space-y-0.5">
+                                            @foreach ($projectReferences as $reference)
+                                                <p class="text-[10px] leading-snug text-gray-500">
+                                                    <span class="font-medium text-gray-600">{{ $reference['reference'] ?? $reference['title'] }}</span>
+                                                    · {{ number_format($reference['pieces']) }} pcs
+                                                    @if ($reference['unit_cost'] !== null)
+                                                        · cost <span class="font-semibold text-gray-700">{{ $peso($reference['unit_cost']) }}</span>/pc
+                                                    @endif
+                                                    @if ($reference['quoted'] !== null)
+                                                        · quoted <span class="font-semibold text-gray-700">{{ $peso($reference['quoted']) }}</span>/pc
+                                                    @endif
+                                                </p>
+                                            @endforeach
+                                        </div>
+                                    @endif
                                     @if ($suggestion && $suggestion['winner'])
-                                        <div class="mt-2.5 inline-flex max-w-full items-center gap-1.5 rounded-md bg-teal-50 px-2 py-1 text-[10px] font-semibold text-[#0e5266] ring-1 ring-teal-100" title="Suggested supplier: {{ $suggestion['winner']['supplier'] }} ({{ $suggestion['winner']['rfq_number'] }})">
+                                        <div class="mt-2.5 inline-flex max-w-full items-center gap-1.5 rounded-md bg-teal-50 px-2 py-1 text-[10px] font-semibold text-[#0e5266] ring-1 ring-teal-100" title="Suggested supplier: {{ $suggestion['winner']['supplier'] }} ({{ $suggestion['winner']['rfq_number'] }}) — scored on within unit cost, within quoted price, best price and best expiry">
                                             <svg class="h-3 w-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v3.75M12 17.25V21M3 12h3.75M17.25 12H21M5.64 5.64l2.65 2.65m7.42 7.42 2.65 2.65m0-13.37-2.65 2.65M8.29 15.71l-2.65 2.65"/>
                                             </svg>
                                             <span class="truncate">Suggested: {{ $suggestion['winner']['supplier'] }}</span>
+                                            <span class="shrink-0 rounded-full bg-white px-1.5 py-0.5 text-[9px] font-bold text-[#0e5266] ring-1 ring-teal-200">{{ $suggestion['winner']['score'] ?? 0 }}/4</span>
+                                            @foreach (($suggestion['winner']['criteria'] ?? []) as $criterion => $met)
+                                                <span class="h-1.5 w-1.5 shrink-0 rounded-full {{ $met ? 'bg-teal-500' : 'bg-gray-300' }}" title="{{ ucfirst(str_replace('_', ' ', $criterion)) }}: {{ $met ? 'yes' : 'no' }}"></span>
+                                            @endforeach
                                         </div>
                                         @if (! is_null($suggestion['saving_per_piece']) && $suggestion['saving_per_piece'] > 0.0001)
                                             <p class="mt-1 text-[10px] font-medium text-green-700">
@@ -291,6 +449,7 @@
                                         $line = $section['lines'][$preplistItem->id] ?? null;
                                         $tracked = in_array((int) $preplistItem->id, $section['tracked_item_ids'], true);
                                         $hasPrice = $line !== null && $line['unit_price'] !== null;
+                                        $quoteEffective = $line['effective_unit_price'] ?? null;
                                         $lineIsBestPrice = $hasPrice
                                             && $itemHighlight['best_price'] !== null
                                             && abs((float) $line['effective_unit_price'] - (float) $itemHighlight['best_price']) < 0.0001;
@@ -317,6 +476,49 @@
                                         $lineInCart = $hasPrice && in_array($line['id'], $cartQuoteItemIds ?? [], true);
                                         $otherSupplierHolds = $hasPrice && ! $lineInCart && in_array($preplistItem->id, $cartPreplistIds ?? [], true);
                                         $otherSupplierName = $otherSupplierHolds ? ($cartPreplistSupplier[$preplistItem->id] ?? 'that supplier') : null;
+
+                                        // What this cell is measured against:
+                                        // other suppliers, the project's unit
+                                        // cost, or its quoted price. General
+                                        // mode keeps the supplier view and adds
+                                        // the summary panel.
+                                        $boardMode = $compare === 'general' ? 'supplier' : $compare;
+                                        $reference = match ($boardMode) {
+                                            'unit_cost' => $suggestion['project_unit_cost_per_piece'] ?? null,
+                                            'quoted' => $suggestion['project_quoted_per_piece'] ?? null,
+                                            default => null,
+                                        };
+                                        $referenceDelta = $reference !== null && $quoteEffective !== null
+                                            ? (float) $quoteEffective - (float) $reference
+                                            : null;
+                                        $referencePct = $reference !== null && (float) $reference > 0 && $referenceDelta !== null
+                                            ? ($referenceDelta / (float) $reference) * 100
+                                            : null;
+                                        $cellGood = $boardMode === 'supplier'
+                                            ? $lineIsBestPrice
+                                            : ($referenceDelta !== null && $referenceDelta <= 0.0001);
+                                        $referenceLabel = $boardMode === 'unit_cost' ? 'cost' : 'quoted';
+
+                                        // The same quote judged against each project's
+                                        // own figure - the per-project comparison.
+                                        $projectDeltas = collect($suggestion['project_references'] ?? [])
+                                            ->map(function ($reference) use ($boardMode, $quoteEffective) {
+                                                $value = $boardMode === 'unit_cost'
+                                                    ? ($reference['unit_cost'] ?? null)
+                                                    : ($reference['quoted'] ?? null);
+
+                                                if ($value === null || $value <= 0 || $quoteEffective === null) {
+                                                    return null;
+                                                }
+
+                                                return [
+                                                    'label' => $reference['reference'] ?? 'Project',
+                                                    'pct' => (((float) $quoteEffective - (float) $value) / (float) $value) * 100,
+                                                ];
+                                            })
+                                            ->filter()
+                                            ->values();
+                                        $worstPct = $projectDeltas->isEmpty() ? null : (float) $projectDeltas->max('pct');
                                     @endphp
 
                                     @if (! $tracked)
@@ -334,20 +536,20 @@
                                             </div>
                                         </td>
                                     @else
-                                        <td class="tabular-nums border-b px-4 py-4 align-top {{ $lineIsBestPrice ? 'border-green-100 bg-green-50/70 group-hover:bg-green-50' : 'border-gray-100 bg-white group-hover:bg-gray-50' }}">
+                                        <td class="tabular-nums border-b px-4 py-4 align-top {{ $cellGood ? 'border-green-100 bg-green-50/70 group-hover:bg-green-50' : 'border-gray-100 bg-white group-hover:bg-gray-50' }}">
                                             <div class="flex flex-col">
                                                 <div class="flex items-start justify-between gap-2">
                                                     <div>
-                                                        <p class="text-[15px] font-bold {{ $lineIsBestPrice ? 'text-green-800' : 'text-gray-900' }}">
+                                                        <p class="text-[15px] font-bold {{ $cellGood ? 'text-green-800' : 'text-gray-900' }}">
                                                             {{ $peso($line['effective_unit_price']) }}
-                                                            <span class="text-[10px] font-semibold {{ $lineIsBestPrice ? 'text-green-700/70' : 'text-gray-400' }}">/ {{ $effectiveUnit }}</span>
+                                                            <span class="text-[10px] font-semibold {{ $cellGood ? 'text-green-700/70' : 'text-gray-400' }}">/ {{ $effectiveUnit }}</span>
                                                         </p>
                                                         <p class="mt-0.5 text-[10px] text-gray-500">
                                                             {{ $peso($line['unit_price']) }} <span class="text-gray-400">/ {{ $packLabel }}</span>
                                                         </p>
                                                     </div>
-                                                    @if ($lineIsBestPrice)
-                                                        <span class="shrink-0 rounded-full bg-green-600 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">Best price</span>
+                                                    @if ($cellGood)
+                                                        <span class="shrink-0 rounded-full bg-green-600 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">{{ $boardMode === 'supplier' ? 'Best price' : 'Within '.$referenceLabel }}</span>
                                                     @endif
                                                 </div>
 
@@ -381,7 +583,26 @@
 
                                                 <div class="mt-1 flex items-center justify-between gap-2">
                                                     <div class="min-w-0">
-                                                        @if ($lineIsBestPrice)
+                                                        @if ($boardMode !== 'supplier')
+                                                            @if ($referenceDelta === null)
+                                                                <p class="text-[10px] font-semibold text-gray-400">No project {{ $referenceLabel }}</p>
+                                                            @else
+                                                                <p class="text-[10px] font-semibold {{ $worstPct !== null && $worstPct > 10 ? 'text-red-600' : ($referenceDelta <= 0.0001 ? 'text-green-700' : 'text-amber-700') }}">
+                                                                    @if ($referenceDelta <= 0.0001)
+                                                                        {{ $peso(abs($referenceDelta)) }} below {{ $referenceLabel }}
+                                                                    @else
+                                                                        +{{ $peso($referenceDelta) }} above {{ $referenceLabel }}
+                                                                    @endif
+                                                                </p>
+                                                                @if ($projectDeltas->isNotEmpty())
+                                                                    <p class="mt-0.5 text-[9px] leading-tight text-gray-400">
+                                                                        @foreach ($projectDeltas as $delta)
+                                                                            {{ $delta['label'] }} {{ $delta['pct'] <= 0 ? '-' : '+' }}{{ number_format(abs($delta['pct']), 0) }}%@if (! $loop->last) · @endif
+                                                                        @endforeach
+                                                                    </p>
+                                                                @endif
+                                                            @endif
+                                                        @elseif ($lineIsBestPrice)
                                                             <p class="text-[10px] font-semibold text-green-700">Lowest per-{{ $effectiveUnit }} price</p>
                                                         @elseif ($linePremium > 0.004)
                                                             <p class="text-[10px] font-semibold {{ $linePremiumPct > 10 ? 'text-red-600' : 'text-amber-700' }}">
@@ -686,7 +907,20 @@
                         $printWinner = $winnerByItem->get($preplistItem->id);
                     @endphp
                     <tr>
-                        <td style="border:1px solid #000; padding:4pt; font-weight:600;">{{ $printName }}</td>
+                        <td style="border:1px solid #000; padding:4pt; font-weight:600;">
+                            {{ $printName }}
+                            @php
+                                $printProjectCost = $printWinner['project_unit_cost_per_piece'] ?? null;
+                                $printProjectQuoted = $printWinner['project_quoted_per_piece'] ?? null;
+                            @endphp
+                            @if ($printProjectCost !== null || $printProjectQuoted !== null)
+                                <br><span style="font-size:7pt; font-weight:400; color:#555;">Project
+                                @if ($printProjectCost !== null) cost {{ $peso($printProjectCost) }}/pc @endif
+                                @if ($printProjectCost !== null && $printProjectQuoted !== null) · @endif
+                                @if ($printProjectQuoted !== null) quoted {{ $peso($printProjectQuoted) }}/pc @endif
+                                </span>
+                            @endif
+                        </td>
                         <td style="border:1px solid #000; padding:4pt; text-align:right;">{{ $printQuantity }}</td>
                         <td style="border:1px solid #000; padding:4pt;">{{ $printUnit }}</td>
                         @foreach ($sections as $section)

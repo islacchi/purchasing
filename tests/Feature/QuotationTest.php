@@ -1732,16 +1732,84 @@ class QuotationTest extends TestCase
             ->assertSee('Amoxicillin 500mg')
             ->assertSee('Paracetamol 500mg')
             ->assertSee('Suggested:')
+            ->assertSee('Suggested: Alpha Pharma')
+            ->assertSee('4/4')
             ->assertSee('Best-price basket')
             ->assertSee('Suggested basket')
             ->assertSee('Awaiting prices')
             ->assertSee('Add all')
             ->assertSee('Show gaps only')
             ->assertSee('Add suggested basket')
+            // The projects' own figures are shown per piece beside the quotes.
+            ->assertSee('Project')
+            ->assertSee('320.00')
+            ->assertSee('305.00')
             ->assertSee('name="preplist_id"', false)
             ->assertSee(route('po-cart.bulk-add'), false)
             ->assertSee('name="quotation_id"', false)
-            ->assertSee(route('po-cart.add'), false);
+            ->assertSee(route('po-cart.add'), false)
+            ->assertSee('Supplier vs supplier')
+            ->assertSee('vs Unit Cost')
+            ->assertSee('vs Quoted Price')
+            ->assertSee('General');
+    }
+
+    public function test_comparison_pivots_against_project_figures_and_general_summary(): void
+    {
+        Storage::fake('local');
+
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity);
+        $item = $this->item(['name' => 'Pivot Item']);
+        $source = $this->projectItem($project, $item, [
+            'quantity' => 40,
+            'unit_cost' => 320.00,
+            'awarded_unit_price' => 305.00,
+        ]);
+        $supplier = Supplier::create(['name' => 'Pivot Supplier']);
+
+        $preplist = $this->compile($user, [
+            'name' => 'Pivot batch',
+            'sources' => [$source->id],
+            'shelf_life' => [$source->id => 0],
+        ]);
+
+        $quotation = $this->createQuotation($user, $preplist, $supplier);
+        $preplistItem = PreplistItem::query()->firstOrFail();
+
+        QuotationItem::create([
+            'quotation_id' => $quotation->id,
+            'preplist_item_id' => $preplistItem->id,
+            'unit_price' => 100.00,
+            'quoted_at' => now(),
+        ]);
+
+        // vs the project's unit cost: 100 is 220 below 320, per project too.
+        $this->actingAs($user)
+            ->get(route('quotation.show-preplist', ['preplist' => $preplist->id, 'compare' => 'unit_cost']))
+            ->assertOk()
+            ->assertSee('Within cost')
+            ->assertSee('220.00 below cost')
+            ->assertSee('RF-2026-0042 -69%');
+
+        // vs the project's quoted price: 100 is 205 below 305.
+        $this->actingAs($user)
+            ->get(route('quotation.show-preplist', ['preplist' => $preplist->id, 'compare' => 'quoted']))
+            ->assertOk()
+            ->assertSee('Within quoted')
+            ->assertSee('205.00 below quoted')
+            ->assertSee('RF-2026-0042 -67%');
+
+        // General summary: 40 units at ₱100 cover the 40 needed.
+        $this->actingAs($user)
+            ->get(route('quotation.show-preplist', ['preplist' => $preplist->id, 'compare' => 'general']))
+            ->assertOk()
+            ->assertSee('Best purchase summary')
+            ->assertSee('40 units')
+            ->assertSee('₱ 4,000.00')
+            ->assertSee('Per-project allocation of the best purchase')
+            ->assertSee('≈ 40 pcs');
     }
 
     public function test_comparison_print_sheet_shows_the_supplier_quotation_details(): void

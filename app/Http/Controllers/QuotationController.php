@@ -176,13 +176,93 @@ class QuotationController extends Controller
     }
 
     /**
+     * Per-project reference figures for one prep list item, normalised per
+     * base piece: each project's remaining pieces plus its unit cost and
+     * quoted price. A project with several source lines gets the
+     * piece-weighted price for each figure.
+     *
+     * @return array<int, array{project_id: int, title: string, reference: ?string, pieces: int, unit_cost: ?float, quoted: ?float}>
+     */
+    private function projectReferences(PreplistItem $preplistItem): array
+    {
+        return $preplistItem->sources
+            ->groupBy(fn ($source) => $source->projectItem?->project_id)
+            ->map(function ($group) use ($preplistItem) {
+                $first = $group->first()->projectItem;
+                $pieces = (int) $group->sum(fn ($source) => $preplistItem->sourcePieces($source));
+
+                $perPiece = function (string $column) use ($group, $preplistItem) {
+                    $weighted = 0.0;
+                    $weight = 0;
+
+                    foreach ($group as $source) {
+                        $projectItem = $source->projectItem;
+                        $value = $projectItem?->{$column};
+
+                        if ($value === null) {
+                            continue;
+                        }
+
+                        $lineWeight = max(1, $preplistItem->sourcePieces($source));
+                        $weighted += ((float) $value / ($projectItem->boxSize() ?: 1)) * $lineWeight;
+                        $weight += $lineWeight;
+                    }
+
+                    return $weight > 0 ? $weighted / $weight : null;
+                };
+
+                return [
+                    'project_id' => (int) $first?->project_id,
+                    'title' => $first?->project?->title ?? 'Project removed',
+                    'reference' => $first?->project?->reference_no,
+                    'pieces' => $pieces,
+                    'unit_cost' => $perPiece('unit_cost'),
+                    'quoted' => $perPiece('awarded_unit_price'),
+                ];
+            })
+            ->filter(fn (array $project) => $project['project_id'] > 0)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Requirement-weighted price across the per-project references: what the
+     * remaining pieces actually cost the projects, instead of a flat average
+     * that would ignore how the requirement is distributed.
+     *
+     * @param  array<int, array<string, mixed>>  $references
+     */
+    private function weightedProjectPrice(array $references, string $key): ?float
+    {
+        $weighted = 0.0;
+        $weight = 0;
+
+        foreach ($references as $reference) {
+            $value = $reference[$key] ?? null;
+
+            if ($value === null) {
+                continue;
+            }
+
+            $lineWeight = max(1, (int) ($reference['pieces'] ?? 0));
+            $weighted += (float) $value * $lineWeight;
+            $weight += $lineWeight;
+        }
+
+        return $weight > 0 ? $weighted / $weight : null;
+    }
+
+    /**
      * Full preplist comparison page: every supplier's quote for every item
      * side by side, plus the suggested supplier per item. Reached by clicking
      * a prep list title in the tracker.
      */
     public function showPreplist(Request $request, Preplist $preplist)
     {
-        $preplist->load(['items.item', 'items.sources.projectItem.project']);
+        $compare = (string) $request->query('compare', 'supplier');
+        $compare = in_array($compare, ['supplier', 'unit_cost', 'quoted', 'general'], true) ? $compare : 'supplier';
+
+        $preplist->load(['items.item', 'items.sources.projectItem.item', 'items.sources.projectItem.project']);
 
         $quotations = Quotation::query()
             ->with(['supplier', 'items.preplistItem'])
@@ -315,7 +395,43 @@ class QuotationController extends Controller
                 }
             }
 
-            $candidates = $candidates->sortBy('quote.effective_unit_price')->values();
+            $projectReferences = $this->projectReferences($preplistItem);
+            $costReference = $this->weightedProjectPrice($projectReferences, 'unit_cost');
+            $quotedReference = $this->weightedProjectPrice($projectReferences, 'quoted');
+
+            $bestPrice = $candidates->min(fn (array $candidate) => (float) $candidate['quote']['effective_unit_price']);
+            $bestExpiry = $candidates
+                ->filter(fn (array $candidate) => $candidate['quote']['expiry'] !== null)
+                ->max('quote.expiry');
+
+            // Suggested supplier = the quote that ticks the most of the four
+            // buying conditions: within the project's unit cost, within its
+            // quoted price, best supplier price, freshest expiry. Ties go to
+            // the cheaper quote, then the later expiry.
+            $candidates = $candidates
+                ->map(function (array $candidate) use ($costReference, $quotedReference, $bestPrice, $bestExpiry) {
+                    $price = (float) $candidate['quote']['effective_unit_price'];
+                    $expiry = $candidate['quote']['expiry'];
+
+                    $criteria = [
+                        'within_cost' => $costReference !== null && $price <= $costReference + 0.0001,
+                        'within_quoted' => $quotedReference !== null && $price <= $quotedReference + 0.0001,
+                        'best_price' => $bestPrice !== null && abs($price - $bestPrice) < 0.0001,
+                        'best_expiry' => $expiry !== null && $bestExpiry !== null && $expiry === $bestExpiry,
+                    ];
+
+                    return $candidate + [
+                        'criteria' => $criteria,
+                        'score' => count(array_filter($criteria)),
+                    ];
+                })
+                ->sortBy([
+                    ['score', 'desc'],
+                    ['quote.effective_unit_price', 'asc'],
+                    ['quote.expiry', 'desc'],
+                ])
+                ->values();
+
             $winner = $candidates->first();
             $runnerUp = $candidates->get(1);
 
@@ -324,6 +440,17 @@ class QuotationController extends Controller
             $savingPerPiece = $winner !== null && $runnerUp !== null
                 ? (float) $runnerUp['quote']['effective_unit_price'] - (float) $winner['quote']['effective_unit_price']
                 : null;
+
+            // Whole-box purchase maths for the general summary: what to
+            // order to cover the requirement, and how much it overshoots.
+            $winnerQuote = $winner['quote'] ?? null;
+            $winnerPack = $winnerQuote !== null
+                ? ($winnerQuote['supplier_box_size'] ?? $winnerQuote['item_box_size'] ?? null)
+                : null;
+            $winnerBoxes = $winnerQuote['needed_their_boxes'] ?? null;
+            $winnerCovered = $winnerQuote === null
+                ? null
+                : ($winnerPack ? (int) $winnerBoxes * (int) $winnerPack : (int) $winnerBoxes);
 
             // Annotation: raw price win vs freshest stated expiry, so the buyer
             // sees the trade-off even though the suggestion stays price-only.
@@ -348,6 +475,9 @@ class QuotationController extends Controller
                 }
             }
 
+            $costValues = collect($projectReferences)->pluck('unit_cost')->filter(fn ($value) => $value !== null);
+            $quotedValues = collect($projectReferences)->pluck('quoted')->filter(fn ($value) => $value !== null);
+
             return [
                 'preplist_item' => $preplistItem,
                 'name' => $preplistItem->item?->name ?? 'Item',
@@ -360,11 +490,29 @@ class QuotationController extends Controller
                         : $preplistItem->displayUnit(),
                 'requested' => $preplistItem->displayQuantity(),
                 'requested_pieces' => $preplistItem->remainingPieces(),
+                // The projects' own figures, normalised per base piece so
+                // they sit on the same scale as the supplier quotes. The
+                // headline values are requirement-weighted; the list keeps
+                // every project's own figure.
+                'project_references' => $projectReferences,
+                'project_unit_cost_per_piece' => $costReference,
+                'project_quoted_per_piece' => $quotedReference,
+                'project_unit_cost_range' => $costValues->isEmpty() ? null : [(float) $costValues->min(), (float) $costValues->max()],
+                'project_quoted_range' => $quotedValues->isEmpty() ? null : [(float) $quotedValues->min(), (float) $quotedValues->max()],
                 'mixed_box_sizes' => $preplistItem->hasMixedBoxSizes(),
                 'min_remaining_months' => (int) $preplistItem->min_shelf_life_months,
                 'winner' => $winner,
                 'saving_per_piece' => $savingPerPiece,
                 'expiry_note' => $expiryNote,
+                'winner_pack' => $winnerPack,
+                'winner_boxes' => $winnerBoxes,
+                'winner_box_price' => $winnerQuote['unit_price'] ?? null,
+                'winner_effective_price' => $winnerQuote['effective_unit_price'] ?? null,
+                'winner_total' => $winnerQuote['effective_total'] ?? null,
+                'winner_covered' => $winnerCovered,
+                'winner_extra' => $winnerCovered !== null && $winnerQuote !== null
+                    ? max(0, $winnerCovered - (int) $winnerQuote['requested_pieces'])
+                    : null,
             ];
         })->values();
 
@@ -469,6 +617,7 @@ class QuotationController extends Controller
             'cartPreplistIds' => $cartPreplistIds,
             'cartPreplistSupplier' => $cartPreplistSupplier,
             'cartLineIdByQuoteItem' => $cartLineIdByQuoteItem,
+            'compare' => $compare,
         ]);
     }
 
