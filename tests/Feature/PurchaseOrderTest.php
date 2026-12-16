@@ -471,12 +471,23 @@ class PurchaseOrderTest extends TestCase
             'status' => PurchaseOrder::STATUS_DRAFT,
         ]);
 
+        // The send action only exists while the order is a draft.
+        $this->actingAs($user)
+            ->get(route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id]))
+            ->assertOk()
+            ->assertSee('Send to supplier');
+
         // Send requires a draft order.
         $this->actingAs($user)
             ->post(route('purchase-order.send', ['purchaseOrder' => $purchaseOrder->id]))
             ->assertRedirect(route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id]));
 
         $this->assertSame(PurchaseOrder::STATUS_SENT, $purchaseOrder->fresh()->status);
+
+        $this->actingAs($user)
+            ->get(route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id]))
+            ->assertOk()
+            ->assertDontSee('Send to supplier');
 
         $items = QuotationItem::with('preplistItem')->get();
 

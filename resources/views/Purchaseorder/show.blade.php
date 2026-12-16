@@ -128,11 +128,11 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
-                @if (! $isLocal)
+                @if (! $isLocal && $purchaseOrder->status === \App\Models\PurchaseOrder::STATUS_DRAFT)
                 <form method="POST" action="{{ route('purchase-order.send', ['purchaseOrder' => $purchaseOrder->id]) }}">
                     @csrf
                     <button type="submit" id="poSendBtn"
-                            class="inline-flex items-center gap-2 rounded-lg border border-[#2a7a94] bg-white px-4 py-2 text-sm font-medium text-[#2a7a94] transition-colors hover:bg-teal-50 {{ $purchaseOrder->status === \App\Models\PurchaseOrder::STATUS_DRAFT ? '' : 'hidden' }}">
+                            class="inline-flex items-center gap-2 rounded-lg border border-[#2a7a94] bg-white px-4 py-2 text-sm font-medium text-[#2a7a94] transition-colors hover:bg-teal-50">
                         <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M22 2 11 13m0 0L2 9v4l9-7 9 7v4L22 2z"/>
                         </svg>
