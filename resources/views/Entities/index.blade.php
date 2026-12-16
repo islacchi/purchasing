@@ -7,16 +7,23 @@
 
     @php
         $activeTab = request('tab') === 'suppliers' ? 'suppliers' : 'entities';
+        $activeFilters = collect([
+            ($entityType ?? '') !== '' ? $entityType : null,
+            ($linked ?? '') !== '' ? $linked : null,
+        ])->filter()->count();
     @endphp
 
+    {{-- Flex column: header and tabs stay put, the table inside each tab scrolls. --}}
+    <div class="flex h-full min-h-0 flex-col">
+
     {{-- Page header --}}
-    <div class="mb-4">
+    <div class="mb-4 shrink-0">
         <h2 class="text-2xl font-bold text-gray-900">Entities</h2>
         <p class="mt-1 text-xs text-gray-500">Procuring entities and suppliers — two tabs, one directory.</p>
     </div>
 
     {{-- Tabs --}}
-    <div class="flex flex-wrap items-center gap-2 mb-4" role="tablist" aria-label="Entity records" data-active-tab="{{ $activeTab }}">
+    <div class="mb-4 flex shrink-0 flex-wrap items-center gap-2" role="tablist" aria-label="Entity records" data-active-tab="{{ $activeTab }}">
         <button type="button" role="tab" aria-selected="{{ $activeTab === 'entities' ? 'true' : 'false' }}" data-tab="entities"
                 class="tab-btn px-4 py-2 rounded-md border text-sm font-medium transition-colors {{ $activeTab === 'entities' ? 'bg-[#2a7a94] text-white border-[#2a7a94] shadow-sm' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50' }}">
             Procuring Entities
@@ -28,18 +35,84 @@
     </div>
 
     {{-- PROCURING ENTITIES TAB --}}
-    <div class="tab-panel{{ $activeTab === 'entities' ? '' : ' hidden' }}" id="tab-panel-entities" data-panel="entities">
+    <div class="tab-panel{{ $activeTab === 'entities' ? ' flex' : ' hidden' }} min-h-0 flex-1 flex-col" id="tab-panel-entities" data-panel="entities">
         {{-- Toolbar --}}
-        <div class="mb-4 flex items-center justify-between gap-4">
-            <div class="flex items-center gap-3 flex-1">
-                <div class="relative max-w-md w-full">
-                    <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
-                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m21 21-4.35-4.35M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z"/>
+        <div class="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-4">
+            <div class="flex flex-wrap items-center gap-3 flex-1 min-w-0">
+                <form method="GET" action="{{ route('entities') }}" class="flex max-w-xl w-full items-center gap-2">
+                    <input type="hidden" name="tab" value="entities">
+                    <div class="relative min-w-0 flex-1">
+                        <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m21 21-4.35-4.35M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z"/>
+                            </svg>
+                        </span>
+                        <input type="text" name="q" value="{{ $search ?? '' }}" placeholder="Search procuring entities..."
+                               class="h-9 w-full rounded-lg border border-gray-200 bg-white pl-10 pr-4 text-sm text-gray-700 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-teal-300">
+                    </div>
+                </form>
+
+                {{-- Filter dropdown: entity type · project link · page size --}}
+                <div id="entitiesFilterWrap" class="relative">
+                    <button type="button" id="entitiesFilterBtn" aria-haspopup="true" aria-expanded="false" aria-controls="entitiesFilterMenu"
+                            class="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
+                        <svg class="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 4h18M6 9h12M10 14h4"/>
                         </svg>
-                    </span>
-                    <input type="text" data-entity-search="entities" placeholder="Search procuring entities…"
-                           class="h-9 w-full rounded-lg border border-gray-200 bg-white pl-10 pr-4 text-sm text-gray-700 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-teal-300">
+                        <span>Filter</span>
+                        @if ($activeFilters > 0)
+                            <span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#2a7a94] px-1 text-[10px] font-bold text-white">{{ $activeFilters }}</span>
+                        @endif
+                        <svg class="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m19 9-7 7-7-7"/>
+                        </svg>
+                    </button>
+
+                    <div id="entitiesFilterMenu" data-anim-drop role="group" aria-labelledby="entitiesFilterBtn" aria-hidden="true"
+                         class="hidden absolute left-0 top-full mt-2 z-10 w-64 rounded-lg border border-gray-200 bg-white py-2 shadow-lg">
+                        <form method="GET" action="{{ route('entities') }}" id="entitiesFilterForm" class="space-y-2 px-2">
+                            <input type="hidden" name="tab" value="entities">
+                            <input type="hidden" name="q" value="{{ $search ?? '' }}">
+
+                            <div>
+                                <label for="entitiesType" class="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-gray-500">Entity type</label>
+                                <select id="entitiesType" name="entity_type" aria-label="Filter by entity type" onchange="this.form.requestSubmit()"
+                                        class="w-full rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-300">
+                                    <option value="">All types</option>
+                                    @foreach ($entityTypes as $type)
+                                        <option value="{{ $type }}" @selected($entityType === $type)>{{ $type }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div>
+                                <label for="entitiesLinked" class="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-gray-500">Project link</label>
+                                <select id="entitiesLinked" name="linked" aria-label="Filter by project link" onchange="this.form.requestSubmit()"
+                                        class="w-full rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-300">
+                                    <option value="">All entities</option>
+                                    <option value="with" @selected($linked === 'with')>With projects</option>
+                                    <option value="without" @selected($linked === 'without')>Without projects</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label for="entitiesPerPage" class="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-gray-500">Items per page</label>
+                                <select id="entitiesPerPage" name="per_page" aria-label="Entities per page" onchange="this.form.requestSubmit()"
+                                        class="w-full rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-teal-300">
+                                    @foreach (\App\Support\Pagination::options() as $value => $label)
+                                        <option value="{{ $value }}" @selected($perPage === $value)>{{ $value }} / page</option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            @if ($activeFilters > 0 || ($search ?? '') !== '')
+                                <a href="{{ route('entities', ['tab' => 'entities']) }}"
+                                   class="mt-1 flex items-center justify-center rounded-md border border-gray-200 px-2 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">
+                                    Clear filters
+                                </a>
+                            @endif
+                        </form>
+                    </div>
                 </div>
             </div>
             @if (auth()->user()?->canModule('entities', 'manage'))
@@ -62,8 +135,8 @@
         </div>
 
         {{-- Table --}}
-        <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-            <div class="overflow-x-auto">
+        <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+            <div class="min-h-0 flex-1 overflow-auto">
             <table class="min-w-full divide-y divide-gray-200">
                 <thead class="bg-[#0e5266]">
                     <tr class="text-left text-xs font-semibold uppercase tracking-wider text-white">
@@ -130,26 +203,28 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6" class="px-6 py-10 text-center text-sm text-gray-500">No procuring entities found.</td>
+                            <td colspan="6" class="px-6 py-10 text-center text-sm text-gray-500">
+                                {{ ($search ?? '') !== '' || $activeFilters > 0 ? 'No procuring entities match the current filters.' : 'No procuring entities found.' }}
+                            </td>
                         </tr>
                     @endforelse
-                        <tr class="search-empty hidden">
-                            <td colspan="6" class="px-6 py-10 text-center text-sm text-gray-400">No matches for your search.</td>
-                        </tr>
                 </tbody>
             </table>
             </div>
             <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-gray-200 px-4 py-2 text-[11px] text-gray-500">
-                <span>{{ count($entities) }} procuring entit{{ count($entities) === 1 ? 'y' : 'ies' }}</span>
+                <span>Showing {{ $entities->firstItem() ?? 0 }}-{{ $entities->lastItem() ?? 0 }} of {{ $entities->total() }} procuring entities</span>
                 <span>Click a row for its profile</span>
             </div>
+            @if ($entities->hasPages())
+                <div class="border-t border-gray-200 px-4 py-3">{{ $entities->links() }}</div>
+            @endif
         </div>
     </div>
 
     {{-- SUPPLIERS TAB --}}
-    <div class="tab-panel{{ $activeTab === 'suppliers' ? '' : ' hidden' }}" id="tab-panel-suppliers" data-panel="suppliers">
+    <div class="tab-panel{{ $activeTab === 'suppliers' ? ' flex' : ' hidden' }} min-h-0 flex-1 flex-col" id="tab-panel-suppliers" data-panel="suppliers">
         {{-- Toolbar --}}
-        <div class="mb-4 flex items-center justify-between gap-4">
+        <div class="mb-4 flex shrink-0 items-center justify-between gap-4">
             <div class="flex items-center gap-3 flex-1">
                 <div class="relative max-w-md w-full">
                     <span class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
@@ -181,8 +256,8 @@
         </div>
 
         {{-- Table --}}
-        <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-            <div class="overflow-x-auto">
+        <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+            <div class="min-h-0 flex-1 overflow-auto">
             <table class="min-w-full divide-y divide-gray-200">
                 <thead class="bg-[#0e5266]">
                     <tr class="text-left text-xs font-semibold uppercase tracking-wider text-white">
@@ -260,6 +335,7 @@
             </div>
         </div>
     </div>
+    </div>{{-- /flex column --}}
 
     <script>
         // Tab switching + three-dot action dropdowns (plain JS — the rest of the
@@ -284,7 +360,9 @@
                 }
 
                 document.querySelectorAll('.tab-panel').forEach(function (panel) {
-                    panel.classList.toggle('hidden', panel.dataset.panel !== tab);
+                    const active = panel.dataset.panel === tab;
+                    panel.classList.toggle('hidden', !active);
+                    panel.classList.toggle('flex', active);
                 });
 
                 const url = new URL(window.location.href);
@@ -399,6 +477,44 @@
                     }
                     window.location.href = row.dataset.href;
                 });
+            });
+        })();
+    </script>
+
+    <script>
+        // Filter dropdown for the procuring-entities tab: open/close,
+        // Escape and click-outside.
+        (function () {
+            const wrap = document.getElementById('entitiesFilterWrap');
+            const btn = document.getElementById('entitiesFilterBtn');
+            const menu = document.getElementById('entitiesFilterMenu');
+            if (!wrap || !btn || !menu) return;
+
+            function close(fast) {
+                AppAnims.closeDrop(menu, function () {
+                    btn.setAttribute('aria-expanded', 'false');
+                    menu.setAttribute('aria-hidden', 'true');
+                }, fast !== false);
+            }
+
+            btn.addEventListener('click', function (event) {
+                event.stopPropagation();
+                const hidden = menu.classList.contains('hidden') || menu.dataset.animClosing === '1';
+
+                if (hidden) {
+                    AppAnims.openDrop(menu);
+                    btn.setAttribute('aria-expanded', 'true');
+                    menu.setAttribute('aria-hidden', 'false');
+                } else {
+                    close(false);
+                }
+            });
+
+            document.addEventListener('click', function (event) {
+                if (!wrap.contains(event.target)) close(true);
+            });
+            document.addEventListener('keydown', function (event) {
+                if (event.key === 'Escape') close(true);
             });
         })();
     </script>

@@ -9,6 +9,7 @@ use App\Models\PurchaseOrderItem;
 use App\Models\Quotation;
 use App\Models\Supplier;
 use App\Support\ActivityLogger;
+use App\Support\Pagination;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -16,18 +17,63 @@ use Illuminate\Validation\Rule;
 class EntityController extends Controller
 {
     /**
-     * Show the entities and suppliers pages with their real database records.
+     * Procuring-entity types accepted by the form and the list filter.
+     *
+     * @var list<string>
      */
-    public function index()
+    private const ENTITY_TYPES = [
+        'Regional Office',
+        'Government Hospital',
+        'Provincial Hospital',
+        'Rural Health Unit',
+        'Non Government Organization',
+        'Government Agency',
+        'Local Government Unit',
+    ];
+
+    /**
+     * Show the entities and suppliers pages with their real database records.
+     * The procuring-entity tab is searched, filtered and paginated
+     * server-side, alphabetically by name.
+     */
+    public function index(Request $request)
     {
+        $search = trim((string) $request->query('q', ''));
+        $entityType = trim((string) $request->query('entity_type', ''));
+        $linked = trim((string) $request->query('linked', ''));
+        $perPage = Pagination::perPage($request, 10);
+
         $entities = ProcuringEntity::query()
-            ->orderBy('id', 'desc')
-            ->get();
+            ->withCount('projects')
+            ->when($search !== '', function ($query) use ($search) {
+                $like = '%'.$search.'%';
+                $query->where(function ($query) use ($like) {
+                    $query->where('name', 'like', $like)
+                        ->orWhere('address', 'like', $like)
+                        ->orWhere('contact_person', 'like', $like)
+                        ->orWhere('contact_no', 'like', $like)
+                        ->orWhere('email', 'like', $like);
+                });
+            })
+            ->when(in_array($entityType, self::ENTITY_TYPES, true), fn ($query) => $query->where('type', $entityType))
+            ->when($linked === 'with', fn ($query) => $query->has('projects'))
+            ->when($linked === 'without', fn ($query) => $query->doesntHave('projects'))
+            ->orderBy('name')
+            ->paginate($perPage)
+            ->withQueryString();
+
         $suppliers = Supplier::query()
-            ->orderBy('id', 'desc')
+            ->orderBy('name')
             ->get();
 
-        return view('Entities.index', compact('entities', 'suppliers'));
+        return view('Entities.index', compact(
+            'entities',
+            'suppliers',
+            'search',
+            'entityType',
+            'linked',
+            'perPage',
+        ) + ['entityTypes' => self::ENTITY_TYPES]);
     }
 
     /**
@@ -288,15 +334,7 @@ class EntityController extends Controller
                     'required',
                     'string',
                     'max:255',
-                    Rule::in([
-                        'Regional Office',
-                        'Government Hospital',
-                        'Provincial Hospital',
-                        'Rural Health Unit',
-                        'Non Government Organization',
-                        'Government Agency',
-                        'Local Government Unit',
-                    ]),
+                    Rule::in(self::ENTITY_TYPES),
                 ],
                 'address' => ['nullable', 'string', 'max:255'],
                 'contact_person' => ['nullable', 'string', 'max:255'],

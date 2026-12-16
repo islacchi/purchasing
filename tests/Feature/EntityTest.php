@@ -283,4 +283,52 @@ class EntityTest extends TestCase
 
         $this->assertDatabaseHas('suppliers', ['name' => 'NINE LIVES PHARMA']);
     }
+
+    public function test_procuring_entities_are_alphabetical_and_filterable(): void
+    {
+        $user = $this->admin();
+        ProcuringEntity::create(['name' => 'Zeta Hospital', 'type' => 'Government Hospital']);
+        ProcuringEntity::create(['name' => 'Alpha Office', 'type' => 'Regional Office']);
+        ProcuringEntity::create(['name' => 'Mid Clinic', 'type' => 'Regional Office']);
+
+        $this->actingAs($user)
+            ->get(route('entities', ['tab' => 'entities']))
+            ->assertOk()
+            ->assertSeeInOrder(['Alpha Office', 'Mid Clinic', 'Zeta Hospital']);
+
+        $this->actingAs($user)
+            ->get(route('entities', ['tab' => 'entities', 'q' => 'Zeta']))
+            ->assertOk()
+            ->assertSee('Zeta Hospital')
+            ->assertDontSee('Alpha Office');
+
+        $this->actingAs($user)
+            ->get(route('entities', ['tab' => 'entities', 'entity_type' => 'Regional Office']))
+            ->assertOk()
+            ->assertSee('Alpha Office')
+            ->assertSee('Mid Clinic')
+            ->assertDontSee('Zeta Hospital');
+    }
+
+    public function test_procuring_entities_paginate_with_the_page_size(): void
+    {
+        $user = $this->admin();
+
+        for ($i = 1; $i <= 12; $i++) {
+            ProcuringEntity::create([
+                'name' => sprintf('Entity %02d', $i),
+                'type' => 'Regional Office',
+            ]);
+        }
+
+        $this->actingAs($user)
+            ->get(route('entities', ['tab' => 'entities', 'per_page' => 5]))
+            ->assertOk()
+            ->assertSee('Showing 1-5 of 12');
+
+        $this->actingAs($user)
+            ->get(route('entities', ['tab' => 'entities', 'per_page' => 5, 'page' => 2]))
+            ->assertOk()
+            ->assertSee('Showing 6-10 of 12');
+    }
 }
