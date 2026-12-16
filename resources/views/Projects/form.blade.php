@@ -15,6 +15,7 @@
         $entities = $entities ?? collect();
 
         $selectedEntityId = (string) old('procuring_entity_id', $project?->procuring_entity_id ?? '');
+        $selectedEntityName = $entities->firstWhere('id', (int) $selectedEntityId)?->name;
         $title = old('title', $project?->title ?? '');
         $referenceNo = old('reference_no', $project?->reference_no ?? '');
         $amountAwarded = old('amount_awarded', $project?->amount_awarded ?? '');
@@ -137,17 +138,38 @@
                             @enderror
                         </div>
 
-                        <div>
-                            <label for="procuring_entity_id" class="mb-1 block text-[11px] font-semibold text-gray-600">Entity</label>
-                            <select id="procuring_entity_id" name="procuring_entity_id"
-                                    class="h-9 w-full rounded-md border border-gray-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300">
-                                <option value="">Select entity...</option>
-                                @foreach ($entities as $entity)
-                                    <option value="{{ $entity->id }}" {{ $selectedEntityId === (string) $entity->id ? 'selected' : '' }}>
-                                        {{ $entity->name }}
-                                    </option>
-                                @endforeach
-                            </select>
+                        <div class="relative" id="entityPicker">
+                            <label for="entitySearch" class="mb-1 block text-[11px] font-semibold text-gray-600">Entity</label>
+                            <input type="hidden" id="procuring_entity_id" name="procuring_entity_id" value="{{ $selectedEntityId }}">
+
+                            <div class="relative">
+                                <input id="entitySearch" type="text" autocomplete="off"
+                                       value="{{ $selectedEntityName ?? '' }}"
+                                       placeholder="Type to search entities..."
+                                       class="h-9 w-full rounded-md border border-gray-300 bg-white px-3 pr-8 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"
+                                       role="combobox" aria-expanded="false" aria-controls="entityPanel" aria-autocomplete="list">
+                                <svg class="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m19 9-7 7-7-7"/>
+                                </svg>
+                            </div>
+
+                            <div id="entityPanel" class="absolute z-30 mt-1 hidden w-full overflow-hidden rounded-md border border-gray-200 bg-white shadow-lg">
+                                <div id="entityOptions" role="listbox" aria-label="Procuring entities" class="max-h-56 overflow-y-auto py-1">
+                                    @foreach ($entities as $entity)
+                                        <button type="button" role="option"
+                                                data-entity-id="{{ $entity->id }}" data-entity-name="{{ $entity->name }}"
+                                                aria-selected="{{ $selectedEntityId === (string) $entity->id ? 'true' : 'false' }}"
+                                                class="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-teal-50 focus:bg-teal-50 focus:outline-none">
+                                            <span class="truncate">{{ $entity->name }}</span>
+                                            <svg class="entity-check h-4 w-4 shrink-0 text-[#2a7a94] {{ $selectedEntityId === (string) $entity->id ? '' : 'invisible' }}" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="m4.5 12.75 6 6 9-13.5"/>
+                                            </svg>
+                                        </button>
+                                    @endforeach
+                                </div>
+                                <p id="entityEmpty" class="hidden px-3 py-2 text-xs text-gray-400">No entity matches your search.</p>
+                            </div>
+
                             @error('procuring_entity_id')
                                 <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
                             @enderror
@@ -223,6 +245,8 @@
                         <div>
                             <p class="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Items</p>
                             <p id="itemsMeta" class="mt-0.5 text-xs font-semibold text-gray-700">{{ $itemsMeta }}</p>
+                            <p class="mt-0.5 text-[10px] text-gray-400">Required: Description, Category, Unit, Quantity, Unit cost. Box of, Brand, Quoted price and In stock are optional.</p>
+                            <p id="itemsError" class="mt-1 hidden text-xs font-semibold text-red-600" role="alert"></p>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
                             <button type="button" id="pasteItemsBtn"
@@ -1541,5 +1565,233 @@
                 }
             });
         });
+    </script>
+
+    <script>
+        // Searchable procuring-entity picker. The real value stays in the hidden
+        // #procuring_entity_id input, so the server contract is unchanged.
+        (function () {
+            const picker = document.getElementById('entityPicker');
+            if (!picker) return;
+
+            const input = document.getElementById('entitySearch');
+            const panel = document.getElementById('entityPanel');
+            const hidden = document.getElementById('procuring_entity_id');
+            const empty = document.getElementById('entityEmpty');
+            const options = Array.prototype.slice.call(picker.querySelectorAll('[data-entity-id]'));
+            let selectedName = input.value.trim();
+            let selectedId = hidden.value;
+
+            function visibleOptions() {
+                return options.filter(function (option) { return !option.classList.contains('hidden'); });
+            }
+
+            function filter(term) {
+                const needle = term.trim().toLowerCase();
+
+                options.forEach(function (option) {
+                    option.classList.toggle('hidden', !option.dataset.entityName.toLowerCase().includes(needle));
+                });
+
+                if (empty) empty.classList.toggle('hidden', visibleOptions().length > 0);
+            }
+
+            function open() {
+                panel.classList.remove('hidden');
+                input.setAttribute('aria-expanded', 'true');
+            }
+
+            function close() {
+                panel.classList.add('hidden');
+                input.setAttribute('aria-expanded', 'false');
+            }
+
+            function syncChecks() {
+                options.forEach(function (option) {
+                    const selected = String(option.dataset.entityId) === String(hidden.value);
+                    option.setAttribute('aria-selected', selected ? 'true' : 'false');
+                    option.querySelector('.entity-check')?.classList.toggle('invisible', !selected);
+                });
+            }
+
+            function choose(option) {
+                hidden.value = option.dataset.entityId;
+                input.value = option.dataset.entityName;
+                selectedName = option.dataset.entityName;
+                selectedId = option.dataset.entityId;
+                syncChecks();
+                input.focus();
+                close();
+            }
+
+            function revert() {
+                input.value = selectedName;
+                hidden.value = selectedId;
+                filter('');
+            }
+
+            input.addEventListener('focus', function () {
+                open();
+                filter(input.value);
+            });
+
+            input.addEventListener('input', function () {
+                open();
+                filter(input.value);
+                if (input.value.trim() === '') hidden.value = '';
+            });
+
+            input.addEventListener('keydown', function (event) {
+                const visible = visibleOptions();
+
+                if (event.key === 'Escape') {
+                    close();
+                    revert();
+                    input.blur();
+                } else if (event.key === 'Enter') {
+                    event.preventDefault();
+                    if (visible.length) choose(visible[0]);
+                } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    if (!visible.length) return;
+                    const current = visible.indexOf(document.activeElement);
+                    const next = event.key === 'ArrowDown'
+                        ? Math.min(visible.length - 1, current + 1)
+                        : Math.max(0, current - 1);
+                    visible[next].focus();
+                }
+            });
+
+            input.addEventListener('blur', function (event) {
+                if (event.relatedTarget && picker.contains(event.relatedTarget)) return;
+                close();
+                revert();
+            });
+
+            options.forEach(function (option) {
+                // Keep focus on the input so a click selects instead of blurring first.
+                option.addEventListener('mousedown', function (event) { event.preventDefault(); });
+                option.addEventListener('click', function () { choose(option); });
+                option.addEventListener('keydown', function (event) {
+                    if (event.key === 'Escape') {
+                        event.preventDefault();
+                        input.focus();
+                        close();
+                        revert();
+                    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                        event.preventDefault();
+                        const visible = visibleOptions();
+                        const index = visible.indexOf(option);
+                        const next = event.key === 'ArrowDown'
+                            ? Math.min(visible.length - 1, index + 1)
+                            : Math.max(0, index - 1);
+                        visible[next].focus();
+                    }
+                });
+            });
+
+            syncChecks();
+        })();
+
+        // Item-row guard: a row with any data must have its required fields.
+        // Optional fields (Box of, Brand, Quoted price, In stock) are never blocked.
+        (function () {
+            const rowsContainer = document.getElementById('itemRows');
+            const errorEl = document.getElementById('itemsError');
+            const form = document.getElementById('itemsJson')?.form;
+            if (!rowsContainer || !errorEl || !form) return;
+
+            const REQUIRED = [
+                ['description', 'Description'],
+                ['category', 'Category'],
+                ['unit', 'Unit'],
+                ['quantity', 'Quantity'],
+                ['unit_cost', 'Unit cost'],
+            ];
+
+            function rowHasData(row) {
+                return Array.prototype.some.call(
+                    row.querySelectorAll('input, select'),
+                    function (field) {
+                        return !field.classList.contains('item-select') && String(field.value).trim() !== '';
+                    },
+                );
+            }
+
+            function fieldFor(row, key) {
+                return row.querySelector('[name$="[' + key + ']"]');
+            }
+
+            function markInvalid(field) {
+                field.style.borderColor = '#f87171';
+                field.style.boxShadow = '0 0 0 3px rgba(248, 113, 113, 0.25)';
+                field.setAttribute('aria-invalid', 'true');
+            }
+
+            function clearInvalid(field) {
+                field.style.borderColor = '';
+                field.style.boxShadow = '';
+                field.removeAttribute('aria-invalid');
+            }
+
+            function validate() {
+                const problems = [];
+                let firstInvalid = null;
+
+                Array.prototype.forEach.call(rowsContainer.querySelectorAll('.item-row'), function (row, index) {
+                    if (!rowHasData(row)) return; // untouched rows are dropped server-side
+
+                    const missing = [];
+
+                    REQUIRED.forEach(function (entry) {
+                        const key = entry[0];
+                        const label = entry[1];
+                        const field = fieldFor(row, key);
+                        if (!field) return;
+
+                        const value = String(field.value).trim();
+                        let invalid = value === '';
+
+                        if (!invalid && key === 'quantity') invalid = !(Number(value) >= 1);
+                        if (!invalid && key === 'unit_cost') invalid = Number.isNaN(Number(value)) || Number(value) < 0;
+
+                        if (invalid) {
+                            markInvalid(field);
+                            missing.push(label);
+                            if (!firstInvalid) firstInvalid = field;
+                        } else {
+                            clearInvalid(field);
+                        }
+                    });
+
+                    if (missing.length) {
+                        problems.push('line ' + (index + 1) + ': ' + missing.join(', '));
+                    }
+                });
+
+                if (problems.length) {
+                    errorEl.textContent = 'Fill in the required item fields - ' + problems.join('; ') + '.';
+                    errorEl.classList.remove('hidden');
+                    if (firstInvalid) {
+                        firstInvalid.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                        firstInvalid.focus({ preventScroll: true });
+                    }
+                    return false;
+                }
+
+                errorEl.classList.add('hidden');
+                return true;
+            }
+
+            form.addEventListener('submit', function (event) {
+                if (!validate()) event.preventDefault();
+            });
+
+            ['input', 'change'].forEach(function (type) {
+                rowsContainer.addEventListener(type, function (event) {
+                    if (event.target.matches('input, select')) clearInvalid(event.target);
+                });
+            });
+        })();
     </script>
 @endpush

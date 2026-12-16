@@ -186,7 +186,9 @@ class ProjectTest extends TestCase
             ->assertOk()
             ->assertSee('name="procuring_entity_id"', false)
             ->assertSee($entity->name)
-            ->assertSee('value="'.$entity->id.'"', false)
+            ->assertSee('data-entity-id="'.$entity->id.'"', false)
+            ->assertSee('id="entitySearch"', false)
+            ->assertSee('max-h-56 overflow-y-auto', false)
             // Revamped two-column layout: rail cards + items card toolbar.
             ->assertSee('Project details')
             ->assertSee('Award &amp; delivery', false)
@@ -437,7 +439,7 @@ class ProjectTest extends TestCase
             ->assertSee('value="'.$project->title.'"', false)
             ->assertSee('value="'.$project->reference_no.'"', false)
             ->assertSee('value="'.$project->amount_awarded.'"', false)
-            ->assertSee('value="'.$entity->id.'" selected', false)
+            ->assertSee('name="procuring_entity_id" value="'.$entity->id.'"', false)
             ->assertSee($entity->name)
             ->assertSee('value="Mefenamic Capsule - 500mg"', false);
     }
