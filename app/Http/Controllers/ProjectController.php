@@ -274,6 +274,7 @@ class ProjectController extends Controller
                         'description' => $projectItem->item?->name ?? '',
                         'category' => $projectItem->item?->category?->name ?? '',
                         'unit' => $projectItem->item?->unit ?? '',
+                        'brand' => $projectItem->brand ?? '',
                         'box_size' => $projectItem->boxSize() ?? '',
                         'quantity' => $projectItem->quantity,
                         // Stored stock is base pieces; display it in the
@@ -313,6 +314,7 @@ class ProjectController extends Controller
             'description' => '',
             'category' => '',
             'unit' => '',
+            'brand' => '',
             'box_size' => '',
             'quantity' => '',
             'in_stock' => '',
@@ -640,6 +642,7 @@ class ProjectController extends Controller
             'items.*.description' => ['required', 'string', 'max:255'],
             'items.*.category' => ['required', 'string', Rule::in(self::ITEM_CATEGORIES)],
             'items.*.unit' => ['required', 'string', 'max:100'],
+            'items.*.brand' => ['nullable', 'string', 'max:255'],
             'items.*.quantity' => ['required', 'integer', 'min:1'],
             'items.*.unit_cost' => ['required', 'numeric', 'min:0'],
             'items.*.quoted_price' => ['nullable', 'numeric', 'min:0'],
@@ -710,6 +713,7 @@ class ProjectController extends Controller
                     'quantity' => (int) $row['quantity'],
                     'in_stock' => $stockPieces,
                     'unit_cost' => $row['unit_cost'],
+                    'brand' => $row['brand'] ?? null,
                     'awarded_unit_price' => $row['quoted_price'] ?? null,
                     'fulfillment_status' => $this->fulfillmentStatusFor($row, $boxSize, $stockPieces),
                 ]);
@@ -732,6 +736,7 @@ class ProjectController extends Controller
                 'quantity' => (int) $row['quantity'],
                 'in_stock' => $stockPieces,
                 'unit_cost' => $row['unit_cost'],
+                'brand' => $row['brand'] ?? null,
                 'awarded_unit_price' => $row['quoted_price'] ?? null,
                 'fulfillment_status' => $this->fulfillmentStatusFor($row, $boxSize, $stockPieces),
             ]);

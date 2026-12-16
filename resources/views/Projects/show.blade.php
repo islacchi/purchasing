@@ -177,6 +177,7 @@
                                 <th class="whitespace-nowrap px-4 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider text-white">To procure</th>
                                 <th class="whitespace-nowrap px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider text-white">Unit</th>
                                 <th class="whitespace-nowrap px-4 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider text-white">Unit cost</th>
+                                <th class="whitespace-nowrap px-4 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider text-white">Brand</th>
                                 <th class="whitespace-nowrap px-4 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider text-white">Quoted price</th>
                                 <th class="whitespace-nowrap px-4 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider text-white">Total</th>
                                 <th class="whitespace-nowrap px-4 py-2.5 text-center text-[10px] font-semibold uppercase tracking-wider text-white">Status</th>
@@ -211,6 +212,7 @@
                                     <td class="px-4 py-3 text-sm text-gray-900 text-right">{{ $remaining }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-900">{{ $projectItem->item?->unit ?? '—' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-900 text-right">₱ {{ number_format((float) $projectItem->unit_cost, 2) }}</td>
+                                    <td class="px-4 py-3 text-sm text-gray-900 break-words">{{ $projectItem->brand ?: '—' }}</td>
                                     <td class="px-4 py-3 text-sm text-gray-900 text-right break-words">
                                         {{ $projectItem->awarded_unit_price !== null ? '₱ ' . number_format((float) $projectItem->awarded_unit_price, 2) : '-' }}
                                     </td>
@@ -223,7 +225,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="7" class="px-4 py-12 text-center text-sm text-gray-500">
+                                    <td colspan="9" class="px-4 py-12 text-center text-sm text-gray-500">
                                         No items recorded for this project yet.
                                     </td>
                                 </tr>

@@ -108,6 +108,40 @@ class ProjectTest extends TestCase
         $this->assertLessThanOrEqual(1, $itemQueries, 'project items should eager-load their catalog item');
     }
 
+    public function test_project_items_save_an_optional_brand(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+
+        $this->actingAs($user)->post(route('projects.store'), [
+            'procuring_entity_id' => $entity->id,
+            'title' => 'Branded purchase',
+            'reference_no' => 'RF-2026-BRAND',
+            'mode_of_procurement' => 'small_value',
+            'items' => [
+                [
+                    'description' => 'Branded Item',
+                    'category' => 'drugs and medicines',
+                    'unit' => 'Box',
+                    'brand' => 'Acme Pharma',
+                    'quantity' => 5,
+                    'unit_cost' => 10,
+                ],
+                [
+                    'description' => 'Unbranded Item',
+                    'category' => 'drugs and medicines',
+                    'unit' => 'Box',
+                    'quantity' => 5,
+                    'unit_cost' => 10,
+                ],
+            ],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('Acme Pharma', ProjectItem::whereHas('item', fn ($query) => $query->where('name', 'Branded Item'))->firstOrFail()->brand);
+        // Brand is optional - a row without one saves as blank.
+        $this->assertNull(ProjectItem::whereHas('item', fn ($query) => $query->where('name', 'Unbranded Item'))->firstOrFail()->brand);
+    }
+
     public function test_projects_module_lists_real_database_records(): void
     {
         $user = $this->admin();

@@ -34,6 +34,7 @@
             'description' => '',
             'category' => '',
             'unit' => '',
+            'brand' => '',
             'quantity' => '',
             'in_stock' => '',
             'unit_cost' => '',
@@ -234,7 +235,7 @@
                     </div>
                     <div id="itemRows" class="lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
                          data-suggestions-url="{{ route('projects.item-suggestions') }}">
-                        <div class="sticky top-0 z-10 grid grid-cols-[2.5rem_2fr_1.1fr_0.8fr_0.45fr_0.8fr_0.8fr_1fr_0.9fr_44px] gap-2 bg-[#0e5266] px-3 py-2">
+                        <div class="sticky top-0 z-10 grid grid-cols-[2.5rem_2fr_1.1fr_0.8fr_0.45fr_0.8fr_0.8fr_0.8fr_1fr_0.9fr_44px] gap-2 bg-[#0e5266] px-3 py-2">
                             <div class="text-center text-[10px] font-semibold uppercase tracking-wider text-white">Item no.</div>
                             <div class="text-[10px] font-semibold uppercase tracking-wider text-white">Description</div>
                             <div class="text-[10px] font-semibold uppercase tracking-wider text-white">Category</div>
@@ -242,6 +243,7 @@
                             <div class="text-center text-[10px] font-semibold uppercase tracking-wider text-white" title="Units per box — leave blank if not packaged">Box of</div>
                             <div class="text-right text-[10px] font-semibold uppercase tracking-wider text-white">Quantity</div>
                             <div class="text-right text-[10px] font-semibold uppercase tracking-wider text-white">Unit cost</div>
+                            <div class="text-[10px] font-semibold uppercase tracking-wider text-white">Brand <span class="font-normal normal-case tracking-normal text-teal-200">(optional)</span></div>
                             <div class="text-right text-[10px] font-semibold uppercase tracking-wider text-white">Quoted price</div>
                             <div class="text-right text-[10px] font-semibold uppercase tracking-wider text-white">In stock</div>
                             <div></div>
@@ -257,7 +259,7 @@
                                 ? 'cursor-not-allowed border-gray-200 bg-gray-50 text-gray-500'
                                 : 'border-gray-300 bg-white focus:outline-none focus:ring-2 focus:ring-teal-300');
                     @endphp
-                    <div class="item-row grid grid-cols-[2.5rem_2fr_1.1fr_0.8fr_0.45fr_0.8fr_0.8fr_1fr_0.9fr_44px] gap-2 items-center border-t border-gray-100 px-3 py-1.5 {{ $locked ? 'is-locked' : '' }}">
+                    <div class="item-row grid grid-cols-[2.5rem_2fr_1.1fr_0.8fr_0.45fr_0.8fr_0.8fr_0.8fr_1fr_0.9fr_44px] gap-2 items-center border-t border-gray-100 px-3 py-1.5 {{ $locked ? 'is-locked' : '' }}">
                         <div class="item-no text-center text-xs text-gray-500"></div>
                         <div class="relative min-w-0">
                             <input type="text" name="items[{{ $i }}][description]" value="{{ $item['description'] ?? '' }}"
@@ -309,6 +311,13 @@
                                    {{ $locked ? 'readonly' : '' }}
                                    title="{{ $lockTitle }}"
                                    class="{{ $fieldClass }} text-right">
+                        </div>
+                        <div>
+                            <input type="text" name="items[{{ $i }}][brand]" value="{{ $item['brand'] ?? '' }}" maxlength="255"
+                                   {{ $locked ? 'readonly' : '' }}
+                                   title="{{ $lockTitle }}"
+                                   placeholder="Optional"
+                                   class="{{ $fieldClass }}">
                         </div>
                         <div>
                             <input type="number" min="0" step="0.01" name="items[{{ $i }}][quoted_price]" value="{{ $item['quoted_price'] ?? '' }}"
@@ -827,6 +836,7 @@
                 { value: 'unit', label: 'Unit' },
                 { value: 'quantity', label: 'Quantity' },
                 { value: 'unit_cost', label: 'Unit cost' },
+                { value: 'brand', label: 'Brand' },
                 { value: 'quoted_price', label: 'Quoted price' },
             ];
 
@@ -836,6 +846,7 @@
                 unit: ['unit', 'uom', 'unit of measure', 'unitofmeasure', 'pack', 'form'],
                 quantity: ['qty', 'qty.', 'quantity', 'reqd qty', 'requested', 'qty requested', 'needed', 'required qty', 'pcs', 'number'],
                 unit_cost: ['unit cost', 'unitcost', 'cost', 'unit price', 'price', 'base cost', 'actual cost'],
+                brand: ['brand', 'manufacturer', 'maker', 'label', 'brand name'],
                 quoted_price: ['quoted price', 'quotedprice', 'quoted', 'awarded price', 'awarded', 'supplier price', 'bid price', 'budget'],
             };
 
@@ -1105,6 +1116,7 @@
                 var unit = String(valueFor(cells, mapping, 'unit') || '').trim();
                 var quantity = parseQuantity(valueFor(cells, mapping, 'quantity'));
                 var cost = parseNumber(valueFor(cells, mapping, 'unit_cost'));
+                var brand = String(valueFor(cells, mapping, 'brand') || '').trim();
                 var quotedRaw = String(valueFor(cells, mapping, 'quoted_price') || '').trim();
                 var quoted = parseNumber(valueFor(cells, mapping, 'quoted_price'));
 
@@ -1137,6 +1149,7 @@
                         unit: unit,
                         quantity: quantity,
                         unit_cost: cost,
+                        brand: brand,
                         quoted_price: quoted,
                     },
                 };
@@ -1309,7 +1322,7 @@
                     return window.__unlinkRow(existing.cloneNode(true));
                 }
                 var wrapper = document.createElement('div');
-                wrapper.innerHTML = '<div class="item-row grid grid-cols-[2.5rem_2fr_1.1fr_0.8fr_0.45fr_0.8fr_0.8fr_1fr_0.9fr_44px] gap-2 items-center border-t border-gray-100 px-3 py-1.5"><div class="item-no text-center text-xs text-gray-500"></div><div><input type="text" name="items[0][description]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><select name="items[0][category]" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"><option value="">Select...</option><option value="drugs and medicines">Drugs and medicines</option><option value="supplies and equipments">Supplies and equipments</option></select></div><div><input type="text" name="items[0][unit]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="1" max="10000" step="1" name="items[0][box_size]" value="" placeholder="Box of…" inputmode="numeric" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="1" name="items[0][quantity]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="0" step="0.01" name="items[0][unit_cost]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="0" step="0.01" name="items[0][quoted_price]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="0" step="1" name="items[0][in_stock]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300" placeholder="0"></div><div class="checkbox-cell pb-2 hidden"><input type="checkbox" class="item-select w-4 h-4 rounded border-gray-300"></div></div>';
+                wrapper.innerHTML = '<div class="item-row grid grid-cols-[2.5rem_2fr_1.1fr_0.8fr_0.45fr_0.8fr_0.8fr_0.8fr_1fr_0.9fr_44px] gap-2 items-center border-t border-gray-100 px-3 py-1.5"><div class="item-no text-center text-xs text-gray-500"></div><div><input type="text" name="items[0][description]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><select name="items[0][category]" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"><option value="">Select...</option><option value="drugs and medicines">Drugs and medicines</option><option value="supplies and equipments">Supplies and equipments</option></select></div><div><input type="text" name="items[0][unit]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="1" max="10000" step="1" name="items[0][box_size]" value="" placeholder="Box of…" inputmode="numeric" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="1" name="items[0][quantity]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="0" step="0.01" name="items[0][unit_cost]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="text" maxlength="255" name="items[0][brand]" value="" placeholder="Optional" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="0" step="0.01" name="items[0][quoted_price]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="0" step="1" name="items[0][in_stock]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300" placeholder="0"></div><div class="checkbox-cell pb-2 hidden"><input type="checkbox" class="item-select w-4 h-4 rounded border-gray-300"></div></div>';
                 return wrapper.firstElementChild;
             }
 
@@ -1400,6 +1413,11 @@
                     var costField = template.querySelector('[name$="[unit_cost]"]');
                     costField.value = status.values.unit_cost !== null ? Number(status.values.unit_cost).toFixed(2) : '';
                     control(costField, status.values.unit_cost !== null && status.values.unit_cost >= 0, status.problems, 'Unit cost is required');
+
+                    var brandField = template.querySelector('[name$="[brand]"]');
+                    if (brandField) {
+                        brandField.value = status.values.brand || '';
+                    }
 
                     var quotedField = template.querySelector('[name$="[quoted_price]"]');
                     quotedField.value = status.values.quoted_price !== null ? Number(status.values.quoted_price).toFixed(2) : '';

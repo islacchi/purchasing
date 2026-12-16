@@ -25,6 +25,7 @@ class ProjectItem extends Model
     protected $fillable = [
         'project_id',
         'item_id',
+        'brand',
         'item_no',
         'box_size',
         'box_size_overridden',
