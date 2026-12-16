@@ -359,6 +359,7 @@ class PurchaseOrderController extends Controller
             'items.receipts.receiver',
             'items.receipts.allocations',
             'items.allocations.projectItem.project',
+            'items.allocations.projectItem.item',
             'items.preplistItem.sources.projectItem.item',
         ]);
 
@@ -603,10 +604,19 @@ class PurchaseOrderController extends Controller
                     ->mapWithKeys(fn ($value, $id) => [(int) $id => (int) $value])
                     ->filter(fn ($value) => $value > 0);
 
-                if ((int) $submitted->sum() !== $qty) {
+                // Only what the projects can still take has to be assigned:
+                // the rest of a whole-box delivery is surplus.
+                $capacity = (int) $recipients->sum(fn (array $recipient) => (int) $recipient['limit']);
+                $required = min($qty, $capacity);
+
+                if ((int) $submitted->sum() !== $required) {
+                    $message = $required < $qty
+                        ? 'Assign '.$required.' of the '.$qty.' received across the projects ('.$submitted->sum().' assigned); the remaining '.($qty - $required).' is surplus.'
+                        : 'Assign the full received quantity across the projects ('.$submitted->sum().' of '.$qty.' assigned).';
+
                     return redirect()
                         ->route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id])
-                        ->withErrors(['purchase_order' => 'Assign the full received quantity across the projects ('.$submitted->sum().' of '.$qty.' assigned).'])
+                        ->withErrors(['purchase_order' => $message])
                         ->withInput();
                 }
 

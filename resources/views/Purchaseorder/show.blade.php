@@ -332,6 +332,11 @@
                                 $lineUnit = $item->countsInPieces()
                                     ? ' pcs'
                                     : ' '.($item->item?->unit ?? 'units');
+
+                                // What is still outstanding splits into what the
+                                // projects still lack and pure box overage.
+                                $uncoveredPieces = $item->uncoveredPieces();
+                                $extraOutstanding = $item->extraOutstandingPieces();
                             @endphp
                             <tr class="odd:bg-white even:bg-[#f2f7f8] transition-colors hover:bg-[#e4edf0]">
                                 <td class="px-3 py-2 text-center text-xs text-gray-400">{{ $loop->iteration }}</td>
@@ -386,12 +391,25 @@
                                         </p>
                                         @if (! $isReceived && ! $hasCancellation)
                                             <p class="mt-0.5 text-[10px] text-gray-400">
-                                                @if ($tracked)
+                                                @if ($uncoveredPieces > 0)
+                                                    <span class="font-semibold text-amber-700">{{ number_format($uncoveredPieces) }} pcs still needed</span>
+                                                    @if ($extraOutstanding > 0)
+                                                        · {{ number_format($extraOutstanding) }} pcs surplus
+                                                    @endif
+                                                    @if ($tracked)
+                                                        · {{ $item->remainingQty() }} box{{ $item->remainingQty() === 1 ? '' : 'es' }} of {{ $item->box_size }} left
+                                                    @endif
+                                                @elseif ($extraOutstanding > 0)
+                                                    <span class="font-semibold text-amber-700">{{ number_format($extraOutstanding) }} pcs surplus</span> · full ordered quantity not received
+                                                @elseif ($tracked)
                                                     {{ $item->remainingQty() }} more box{{ $item->remainingQty() === 1 ? '' : 'es' }} of {{ $item->box_size }} {{ $item->remainingPieces() }} pcs left
                                                 @else
                                                     {{ $item->remainingQty() }} {{ $item->item?->unit ?? 'unit' }} left
                                                 @endif
                                             </p>
+                                        @endif
+                                        @if ($item->requirementPieces() > 0 && $receivedQty > $item->requirementPieces())
+                                            <p class="mt-0.5 text-[10px] font-medium text-sky-700">{{ number_format($receivedQty - $item->requirementPieces()) }} pcs surplus received</p>
                                         @endif
                                     @endif
 
@@ -400,9 +418,15 @@
                                             {{ number_format($cancelledQty) }}{{ $lineUnit }} cancelled
                                         </span>
                                     @elseif (! $isReceived && $receivedQty > 0)
-                                        <span class="mt-0.5 inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">
-                                            Partial
-                                        </span>
+                                        @if ($uncoveredPieces > 0)
+                                            <span class="mt-0.5 inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-700">
+                                                Partial
+                                            </span>
+                                        @elseif ($extraOutstanding > 0)
+                                            <span class="mt-0.5 inline-flex items-center rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-sky-700" title="The projects' requirement is covered; the rest is whole-box overage.">
+                                                Extra
+                                            </span>
+                                        @endif
                                     @endif
 
                                     @if ($isReceived)

@@ -1059,6 +1059,192 @@ class PurchaseOrderTest extends TestCase
         ]);
     }
 
+    public function test_a_line_covered_past_the_requirement_is_labelled_extra_not_partial(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $projectOne = $this->project($user, $entity, ['title' => 'Extra Project One', 'reference_no' => 'RF-2026-0801']);
+        $projectTwo = $this->project($user, $entity, ['title' => 'Extra Project Two', 'reference_no' => 'RF-2026-0802']);
+
+        $item = $this->item(['name' => 'ExtraLabelItem']);
+        $projectItemOne = $this->projectItem($projectOne, $item, ['quantity' => 50]);
+        $projectItemTwo = $this->projectItem($projectTwo, $item, ['quantity' => 30]);
+        $supplier = Supplier::firstOrCreate(['name' => 'Extra Label Supplier']);
+
+        $preplist = $this->compile($user, [
+            'name' => 'Extra label batch',
+            'sources' => [$projectItemOne->id, $projectItemTwo->id],
+            'shelf_life' => [$projectItemOne->id => 0, $projectItemTwo->id => 0],
+        ]);
+
+        $preplistItem = PreplistItem::firstOrFail();
+
+        $quotation = Quotation::create([
+            'preplist_id' => $preplist->id,
+            'supplier_id' => $supplier->id,
+            'created_by' => $user->id,
+            'rfq_number' => sprintf('RFQ-%d-%04d', (int) now()->year, ++self::$rfqSequence),
+            'generated_at' => now(),
+        ]);
+
+        $quotationItem = QuotationItem::create([
+            'quotation_id' => $quotation->id,
+            'preplist_item_id' => $preplistItem->id,
+            'min_remaining_months' => 0,
+            'unit_price' => 100.00,
+            'supplier_box_size' => 30,
+            'quoted_at' => now(),
+        ]);
+
+        // 80 pieces required, bought in boxes of 30: 3 boxes = 90 pieces,
+        // so 10 pieces can never be received into a project.
+        $this->actingAs($user)
+            ->post(route('purchase-order.store'), [
+                'quotation_id' => $quotation->id,
+                'items' => [
+                    $quotationItem->id => [
+                        'quotation_item_id' => (string) $quotationItem->id,
+                        'included' => '1',
+                        'qty' => '3',
+                        'min_remaining_months' => '0',
+                    ],
+                ],
+            ])
+            ->assertOk();
+
+        $purchaseOrder = PurchaseOrder::query()->latest('id')->firstOrFail();
+        $line = $purchaseOrder->items()->firstOrFail();
+        $purchaseOrder->update(['status' => PurchaseOrder::STATUS_SENT, 'issued_on' => today()]);
+
+        // 70 of the 80 required pieces: genuinely short, so Partial.
+        $this->actingAs($user)
+            ->post(route('purchase-order.receive', [
+                'purchaseOrder' => $purchaseOrder->id,
+                'purchaseOrderItem' => $line->id,
+            ]), [
+                'received_qty' => 70,
+                'delegations' => [
+                    $projectItemOne->id => 40,
+                    $projectItemTwo->id => 30,
+                ],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($user)
+            ->get(route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id]))
+            ->assertOk()
+            ->assertSee('Partial')
+            // 10 pieces short of the requirement, and 10 of the outstanding
+            // quantity are box surplus - both are spelled out.
+            ->assertSee('10 pcs still needed')
+            ->assertDontSee('full ordered quantity not received');
+
+        // The last 10 cover the requirement: the remaining 10 is box overage.
+        $this->actingAs($user)
+            ->post(route('purchase-order.receive', [
+                'purchaseOrder' => $purchaseOrder->id,
+                'purchaseOrderItem' => $line->id,
+            ]), [
+                'received_qty' => 10,
+                'delegations' => [$projectItemOne->id => 10],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($user)
+            ->get(route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id]))
+            ->assertOk()
+            ->assertSee('Extra')
+            // The requirement is covered, but 10 of the 90 ordered pieces were
+            // never received - the page must say so instead of looking done.
+            ->assertSee('10 pcs surplus')
+            ->assertSee('full ordered quantity not received');
+    }
+
+    public function test_the_full_ordered_delivery_can_be_received_when_part_of_it_is_surplus(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $projectOne = $this->project($user, $entity, ['title' => 'Surplus Project One', 'reference_no' => 'RF-2026-0901']);
+        $projectTwo = $this->project($user, $entity, ['title' => 'Surplus Project Two', 'reference_no' => 'RF-2026-0902']);
+
+        $item = $this->item(['name' => 'SurplusItem']);
+        $projectItemOne = $this->projectItem($projectOne, $item, ['quantity' => 200]);
+        $projectItemTwo = $this->projectItem($projectTwo, $item, ['quantity' => 151]);
+        $supplier = Supplier::firstOrCreate(['name' => 'Surplus Supplier']);
+
+        $preplist = $this->compile($user, [
+            'name' => 'Surplus batch',
+            'sources' => [$projectItemOne->id, $projectItemTwo->id],
+            'shelf_life' => [$projectItemOne->id => 0, $projectItemTwo->id => 0],
+        ]);
+
+        $preplistItem = PreplistItem::firstOrFail();
+
+        $quotation = Quotation::create([
+            'preplist_id' => $preplist->id,
+            'supplier_id' => $supplier->id,
+            'created_by' => $user->id,
+            'rfq_number' => sprintf('RFQ-%d-%04d', (int) now()->year, ++self::$rfqSequence),
+            'generated_at' => now(),
+        ]);
+
+        $quotationItem = QuotationItem::create([
+            'quotation_id' => $quotation->id,
+            'preplist_item_id' => $preplistItem->id,
+            'min_remaining_months' => 0,
+            'unit_price' => 100.00,
+            'supplier_box_size' => 10,
+            'quoted_at' => now(),
+        ]);
+
+        // 351 pieces required, bought in boxes of 10: 36 boxes = 360.
+        $this->actingAs($user)
+            ->post(route('purchase-order.store'), [
+                'quotation_id' => $quotation->id,
+                'items' => [
+                    $quotationItem->id => [
+                        'quotation_item_id' => (string) $quotationItem->id,
+                        'included' => '1',
+                        'qty' => '36',
+                        'min_remaining_months' => '0',
+                    ],
+                ],
+            ])
+            ->assertOk();
+
+        $purchaseOrder = PurchaseOrder::query()->latest('id')->firstOrFail();
+        $line = $purchaseOrder->items()->firstOrFail();
+        $this->assertSame(360, $line->orderedPieces());
+        $purchaseOrder->update(['status' => PurchaseOrder::STATUS_SENT, 'issued_on' => today()]);
+
+        // The whole delivery is recorded even though only 351 pieces can be
+        // delegated to the projects: the other 9 are surplus.
+        $this->actingAs($user)
+            ->post(route('purchase-order.receive', [
+                'purchaseOrder' => $purchaseOrder->id,
+                'purchaseOrderItem' => $line->id,
+            ]), [
+                'received_qty' => 360,
+                'delegations' => [
+                    $projectItemOne->id => 200,
+                    $projectItemTwo->id => 151,
+                ],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $receipt = $line->receipts()->firstOrFail();
+        $this->assertSame(360, (int) $receipt->received_qty);
+        $this->assertSame(351, (int) $receipt->allocations()->sum('qty'));
+        $this->assertTrue($line->fresh()->isReceived());
+        $this->assertSame(200, (int) $projectItemOne->fresh()->in_stock);
+        $this->assertSame(151, (int) $projectItemTwo->fresh()->in_stock);
+
+        $this->actingAs($user)
+            ->get(route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id]))
+            ->assertOk()
+            ->assertSee('9 pcs surplus received');
+    }
+
     public function test_receipt_quantity_cannot_exceed_the_outstanding_quantity(): void
     {
         $user = $this->admin();

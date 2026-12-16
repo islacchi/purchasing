@@ -220,6 +220,36 @@ class PurchaseOrderItem extends Model
     }
 
     /**
+     * The projects' full requirement behind this line, in base pieces: the
+     * sum of the required quantities of the project lines it was allocated to.
+     */
+    public function requirementPieces(): int
+    {
+        return (int) $this->allocations->sum(
+            fn ($allocation) => (int) ($allocation->projectItem?->requiredPieces() ?? 0)
+        );
+    }
+
+    /**
+     * Base pieces still missing to cover the projects' requirement. Positive
+     * means the delivery is genuinely short (partial); zero means every
+     * project is covered.
+     */
+    public function uncoveredPieces(): int
+    {
+        return max(0, $this->requirementPieces() - $this->receivedQty());
+    }
+
+    /**
+     * Outstanding quantity beyond the projects' requirement: the whole-box
+     * overage that no project still needs.
+     */
+    public function extraOutstandingPieces(): int
+    {
+        return max(0, $this->remainingPieces() - $this->uncoveredPieces());
+    }
+
+    /**
      * Units still outstanding on this line, in the requirement unit (boxes for
      * boxed lines). A partly covered box rounds up — you cannot buy half a box.
      */
