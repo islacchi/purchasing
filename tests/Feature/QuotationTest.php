@@ -1812,6 +1812,47 @@ class QuotationTest extends TestCase
             ->assertSee('≈ 40 pcs');
     }
 
+    public function test_per_project_order_shares_add_up_to_the_whole_box_purchase(): void
+    {
+        Storage::fake('local');
+
+        $user = $this->admin();
+        $entity = $this->entity();
+        $item = $this->item(['name' => 'Shared Split Item']);
+        $projectA = $this->project($user, $entity, ['title' => 'Project A', 'reference_no' => 'RF-SHARE-A']);
+        $projectB = $this->project($user, $entity, ['title' => 'Project B', 'reference_no' => 'RF-SHARE-B']);
+        $sourceA = $this->projectItem($projectA, $item, ['quantity' => 289]);
+        $sourceB = $this->projectItem($projectB, $item, ['quantity' => 10]);
+
+        $preplist = $this->compile($user, [
+            'name' => 'Split batch',
+            'sources' => [$sourceA->id, $sourceB->id],
+            'shelf_life' => [$sourceA->id => 0, $sourceB->id => 0],
+        ]);
+
+        $supplier = Supplier::create(['name' => 'Split Supplier']);
+        $quotation = $this->createQuotation($user, $preplist, $supplier);
+        $preplistItem = PreplistItem::query()->firstOrFail();
+
+        QuotationItem::create([
+            'quotation_id' => $quotation->id,
+            'preplist_item_id' => $preplistItem->id,
+            'unit_price' => 100.00,
+            'supplier_box_size' => 100,
+            'quoted_at' => now(),
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('quotation.show-preplist', ['preplist' => $preplist->id, 'compare' => 'general']))
+            ->assertOk()
+            // 299 pcs need 3 boxes of 100 = 300; the shares by need are
+            // 290 + 10 (the leftover piece goes to the largest remainder).
+            ->assertSee('≈ 290 pcs')
+            ->assertSee('≈ 10 pcs')
+            ->assertSee('RF-SHARE-A')
+            ->assertSee('RF-SHARE-B');
+    }
+
     public function test_comparison_print_sheet_shows_the_supplier_quotation_details(): void
     {
         Storage::fake('local');

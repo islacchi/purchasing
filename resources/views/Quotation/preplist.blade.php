@@ -260,33 +260,31 @@
                                     <th class="px-5 py-2">Project</th>
                                     <th class="px-3 py-2">Item</th>
                                     <th class="px-3 py-2 text-right">Need</th>
-                                    <th class="px-3 py-2 text-right">≈ Order</th>
+                                    <th class="px-3 py-2 text-right" title="This project's share of the whole-box purchase, split by need">≈ Order</th>
+                                    <th class="px-3 py-2 text-right" title="What the whole-box order adds over this project's need">Extra</th>
                                     <th class="px-3 py-2 text-right">≈ Cost</th>
                                     <th class="px-3 py-2 text-right">vs Cost</th>
                                     <th class="px-5 py-2 text-right">vs Quoted</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-100 text-xs">
-                                @foreach ($suggestions->filter(fn ($suggestion) => $suggestion['winner'] !== null && ! empty($suggestion['project_references'])) as $suggestion)
+                                @foreach ($suggestions->filter(fn ($suggestion) => $suggestion['winner'] !== null && ! empty($suggestion['project_allocations'])) as $suggestion)
                                     @php
-                                        $totalReferencePieces = (int) collect($suggestion['project_references'])->sum('pieces');
-                                        $coveredPieces = (int) ($suggestion['winner_covered'] ?? 0);
-                                        $winnerTotal = (float) ($suggestion['winner_total'] ?? 0);
                                         $winnerPerPiece = $suggestion['winner_effective_price'] !== null ? (float) $suggestion['winner_effective_price'] : null;
                                     @endphp
-                                    @foreach ($suggestion['project_references'] as $reference)
+                                    @foreach ($suggestion['project_allocations'] as $reference)
                                         @php
-                                            $sharePieces = $totalReferencePieces > 0 ? (int) round($coveredPieces * $reference['pieces'] / $totalReferencePieces) : 0;
-                                            $estimatedCost = $totalReferencePieces > 0 ? $winnerTotal * $reference['pieces'] / $totalReferencePieces : 0;
                                             $vsCost = $winnerPerPiece !== null && $reference['unit_cost'] ? (($winnerPerPiece - $reference['unit_cost']) / $reference['unit_cost']) * 100 : null;
                                             $vsQuoted = $winnerPerPiece !== null && $reference['quoted'] ? (($winnerPerPiece - $reference['quoted']) / $reference['quoted']) * 100 : null;
+                                            $extraPieces = (int) $reference['share_pieces'] - (int) $reference['pieces'];
                                         @endphp
                                         <tr>
                                             <td class="px-5 py-2 font-medium text-gray-700">{{ $reference['reference'] ?? $reference['title'] }}</td>
                                             <td class="px-3 py-2 text-gray-600">{{ $suggestion['name'] }}</td>
                                             <td class="px-3 py-2 text-right tabular-nums text-gray-600">{{ number_format($reference['pieces']) }} pcs</td>
-                                            <td class="px-3 py-2 text-right tabular-nums text-gray-600">≈ {{ number_format($sharePieces) }} pcs</td>
-                                            <td class="px-3 py-2 text-right tabular-nums text-gray-800">{{ $peso($estimatedCost) }}</td>
+                                            <td class="px-3 py-2 text-right tabular-nums text-gray-600">≈ {{ number_format($reference['share_pieces']) }} pcs</td>
+                                            <td class="px-3 py-2 text-right tabular-nums {{ $extraPieces > 0 ? 'text-amber-700' : 'text-gray-400' }}">{{ $extraPieces > 0 ? '+'.number_format($extraPieces) : '—' }}</td>
+                                            <td class="px-3 py-2 text-right tabular-nums text-gray-800">{{ $peso($reference['estimated_cost']) }}</td>
                                             <td class="px-3 py-2 text-right tabular-nums {{ $vsCost !== null && $vsCost > 0 ? 'text-red-600' : 'text-green-700' }}">{{ $vsCost === null ? '—' : ($vsCost <= 0 ? '-' : '+').number_format(abs($vsCost), 0).'%' }}</td>
                                             <td class="px-5 py-2 text-right tabular-nums {{ $vsQuoted !== null && $vsQuoted > 0 ? 'text-red-600' : 'text-green-700' }}">{{ $vsQuoted === null ? '—' : ($vsQuoted <= 0 ? '-' : '+').number_format(abs($vsQuoted), 0).'%' }}</td>
                                         </tr>
@@ -519,6 +517,12 @@
                                             ->filter()
                                             ->values();
                                         $worstPct = $projectDeltas->isEmpty() ? null : (float) $projectDeltas->max('pct');
+
+                                        // General mode: mark the cell of the
+                                        // scored suggested supplier.
+                                        $isSuggested = $compare === 'general'
+                                            && $line !== null
+                                            && ($suggestion['winner']['quote']['id'] ?? null) === $line['id'];
                                     @endphp
 
                                     @if (! $tracked)
@@ -536,7 +540,7 @@
                                             </div>
                                         </td>
                                     @else
-                                        <td class="tabular-nums border-b px-4 py-4 align-top {{ $cellGood ? 'border-green-100 bg-green-50/70 group-hover:bg-green-50' : 'border-gray-100 bg-white group-hover:bg-gray-50' }}">
+                                        <td class="tabular-nums border-b px-4 py-4 align-top {{ $isSuggested ? 'ring-2 ring-inset ring-[#2a7a94]' : '' }} {{ $cellGood ? 'border-green-100 bg-green-50/70 group-hover:bg-green-50' : 'border-gray-100 bg-white group-hover:bg-gray-50' }}">
                                             <div class="flex flex-col">
                                                 <div class="flex items-start justify-between gap-2">
                                                     <div>
@@ -548,7 +552,9 @@
                                                             {{ $peso($line['unit_price']) }} <span class="text-gray-400">/ {{ $packLabel }}</span>
                                                         </p>
                                                     </div>
-                                                    @if ($cellGood)
+                                                    @if ($isSuggested)
+                                                        <span class="shrink-0 rounded-full bg-[#2a7a94] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">Suggested</span>
+                                                    @elseif ($cellGood)
                                                         <span class="shrink-0 rounded-full bg-green-600 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">{{ $boardMode === 'supplier' ? 'Best price' : 'Within '.$referenceLabel }}</span>
                                                     @endif
                                                 </div>

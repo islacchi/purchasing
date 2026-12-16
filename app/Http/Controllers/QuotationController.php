@@ -478,6 +478,37 @@ class QuotationController extends Controller
             $costValues = collect($projectReferences)->pluck('unit_cost')->filter(fn ($value) => $value !== null);
             $quotedValues = collect($projectReferences)->pluck('quoted')->filter(fn ($value) => $value !== null);
 
+            // Per-project share of the whole-box order, split by need with the
+            // largest remainder so the shares add up to exactly what is bought.
+            $projectAllocations = [];
+            $totalReferencePieces = (int) collect($projectReferences)->sum('pieces');
+            $coveredPieces = (int) ($winnerCovered ?? 0);
+            $orderTotal = (float) ($winnerQuote['effective_total'] ?? 0);
+
+            if ($totalReferencePieces > 0) {
+                $exactShares = collect($projectReferences)->map(
+                    fn (array $reference) => $coveredPieces * $reference['pieces'] / $totalReferencePieces
+                );
+                $shares = $exactShares->map(fn (float $exact) => (int) floor($exact))->all();
+                $leftover = $coveredPieces - array_sum($shares);
+
+                foreach ($exactShares->map(fn (float $exact) => $exact - floor($exact))->sortDesc()->keys() as $index) {
+                    if ($leftover <= 0) {
+                        break;
+                    }
+
+                    $shares[$index]++;
+                    $leftover--;
+                }
+
+                foreach ($projectReferences as $index => $reference) {
+                    $projectAllocations[] = $reference + [
+                        'share_pieces' => $shares[$index],
+                        'estimated_cost' => (float) ($orderTotal * $reference['pieces'] / $totalReferencePieces),
+                    ];
+                }
+            }
+
             return [
                 'preplist_item' => $preplistItem,
                 'name' => $preplistItem->item?->name ?? 'Item',
@@ -495,6 +526,7 @@ class QuotationController extends Controller
                 // headline values are requirement-weighted; the list keeps
                 // every project's own figure.
                 'project_references' => $projectReferences,
+                'project_allocations' => $projectAllocations,
                 'project_unit_cost_per_piece' => $costReference,
                 'project_quoted_per_piece' => $quotedReference,
                 'project_unit_cost_range' => $costValues->isEmpty() ? null : [(float) $costValues->min(), (float) $costValues->max()],
