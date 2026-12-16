@@ -141,13 +141,17 @@
                 </form>
                 @endif
 
-                <button type="button" id="poCancelBtn"
-                        class="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 {{ $purchaseOrder->isCancellable() ? '' : 'hidden' }}">
-                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m9.75 9.75 4.5 4.5m0-4.5-4.5 4.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/>
-                    </svg>
-                    Cancel order
-                </button>
+                {{-- Not rendered at all once the order is cancelled/completed:
+                     `hidden` loses to `inline-flex` in the compiled CSS. --}}
+                @if ($purchaseOrder->isCancellable())
+                    <button type="button" id="poCancelBtn"
+                            class="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50">
+                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="m9.75 9.75 4.5 4.5m0-4.5-4.5 4.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/>
+                        </svg>
+                        Cancel order
+                    </button>
+                @endif
 
                 @if ($purchaseOrder->isDeletable() && auth()->user()?->isAdministrator())
                     <button type="button" id="poDeleteBtn"

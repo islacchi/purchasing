@@ -1620,6 +1620,26 @@ class PurchaseOrderTest extends TestCase
         $this->assertSame(0, substr_count($content, $sentForm));
     }
 
+    public function test_cancel_action_is_not_shown_once_the_order_is_closed(): void
+    {
+        $admin = $this->admin();
+
+        $draft = $this->makePurchaseOrder($admin, PurchaseOrder::STATUS_DRAFT);
+        $this->actingAs($admin)
+            ->get(route('purchase-order.show', ['purchaseOrder' => $draft->id]))
+            ->assertOk()
+            ->assertSee('id="poCancelBtn"', false);
+
+        foreach ([PurchaseOrder::STATUS_CANCELLED, PurchaseOrder::STATUS_COMPLETED] as $status) {
+            $closed = $this->makePurchaseOrder($admin, $status);
+
+            $this->actingAs($admin)
+                ->get(route('purchase-order.show', ['purchaseOrder' => $closed->id]))
+                ->assertOk()
+                ->assertDontSee('id="poCancelBtn"', false);
+        }
+    }
+
     public function test_unknown_quotation_and_purchase_order_return_not_found(): void
     {
         $user = $this->admin();
