@@ -72,6 +72,9 @@
                     <td class="center">{{ $loop->iteration }}</td>
                     <td>
                         {{ $item->item?->name ?? 'Item removed' }}
+                        @if ($item->brand)
+                            <br><span class="muted">Brand: {{ $item->brand }}</span>
+                        @endif
                         @if ($item->preplistItem?->hasMixedBoxSizes())
                             <br><span class="muted">Mixed packs ({{ implode(' / ', $item->preplistItem->boxSizes()) }}) — {{ number_format($item->orderedPieces()) }} pcs ordered in supplier boxes.</span>
                         @endif

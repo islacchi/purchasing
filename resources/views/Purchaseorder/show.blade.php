@@ -338,6 +338,15 @@
                                 <td class="px-3 py-2">
                                     <p class="font-medium text-gray-900 break-words">{{ $item->item?->name ?? 'Item removed' }}</p>
                                     <p class="mt-0.5 text-xs text-gray-500">{{ $item->item?->unit ?? '' }}</p>
+                                    @php
+                                        $receivedBrands = $item->receipts->pluck('brand')->filter()->unique();
+                                    @endphp
+                                    @if ($item->brand)
+                                        <p class="mt-0.5 text-xs text-gray-500">Brand: <span class="font-medium text-gray-700">{{ $item->brand }}</span></p>
+                                    @endif
+                                    @if ($receivedBrands->isNotEmpty() && ! ($receivedBrands->count() === 1 && $receivedBrands->first() === $item->brand))
+                                        <p class="mt-0.5 text-xs text-gray-500">Received: <span class="font-medium text-gray-700">{{ $receivedBrands->implode(' / ') }}</span></p>
+                                    @endif
                                     @if ($item->preplistItem?->hasMixedBoxSizes())
                                         <p class="mt-1 text-[10px] font-medium text-amber-700">
                                             Mixed box sizes ({{ implode(' / ', $item->preplistItem->boxSizes()) }}) — {{ number_format($item->orderedPieces()) }} pcs ordered in supplier boxes.
@@ -424,6 +433,7 @@
                                                 data-po-remaining="{{ $item->remainingPieces() }}"
                                                 data-po-ordered="{{ $item->orderedPieces() }}"
                                                 data-po-pack="{{ $item->trackedInPieces() ? (int) $item->box_size : '' }}"
+                                                data-po-brand="{{ $item->brand }}"
                                                 data-po-recipients="{{ $receiveRecipients === [] ? '' : json_encode($receiveRecipients) }}"
                                                 class="mt-0.5 inline-flex items-center gap-1 rounded-md border border-[#2a7a94] bg-white px-2 py-1 text-[10px] font-semibold text-[#2a7a94] transition-colors hover:bg-teal-50 focus:outline-none focus:ring-2 focus:ring-teal-300"
                                                 aria-label="Record a received quantity for {{ $item->item?->name ?? 'this line' }}">
@@ -619,6 +629,11 @@
                         <span id="poReceiveMax" class="text-xs text-gray-500"></span>
                     </div>
                     <p class="mt-2 text-[11px] text-gray-400">The order becomes Completed only when every line&rsquo;s full quantity is received. You can record the rest on another delivery.</p>
+
+                    <label for="poReceiveBrand" class="mt-3 block text-[10px] font-semibold uppercase tracking-wider text-gray-500">Brand received <span class="font-normal normal-case tracking-normal text-gray-400">(optional)</span></label>
+                    <input id="poReceiveBrand" name="brand" type="text" maxlength="255"
+                           class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"
+                           placeholder="The brand printed on the delivery">
                 </div>
 
                 {{-- Shared lines: let the receiver choose which project(s) the
@@ -730,6 +745,12 @@
                                                    class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-right text-sm focus:outline-none focus:ring-2 focus:ring-amber-300">
                                         </div>
                                     @endif
+                                    <div class="min-w-[9rem] flex-1">
+                                        <label for="boughtBrand-{{ $item->id }}" class="block text-[10px] font-semibold uppercase tracking-wider text-gray-500">Brand bought</label>
+                                        <input id="boughtBrand-{{ $item->id }}" type="text" name="brands[{{ $item->id }}]" data-brand-line="{{ $item->id }}" value="{{ $item->brand }}" maxlength="255"
+                                               class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-300"
+                                               placeholder="Optional">
+                                    </div>
                                     <div class="min-w-[8rem] flex-1">
                                         <label for="boughtQty-{{ $item->id }}" class="block text-[10px] font-semibold uppercase tracking-wider text-gray-500">Qty bought{{ $tracked ? ' (pcs)' : '' }}</label>
                                         <input id="boughtQty-{{ $item->id }}" type="number" name="quantities[{{ $item->id }}]" data-qty-line="{{ $item->id }}" data-line-remaining="{{ $outstanding }}" min="0" max="{{ $outstanding }}" step="1"
@@ -797,6 +818,7 @@
             const receiveNoun = document.getElementById('poReceiveNoun');
             const receiveRemaining = document.getElementById('poReceiveRemaining');
             const receiveQty = document.getElementById('poReceiveQty');
+            const receiveBrand = document.getElementById('poReceiveBrand');
             const receiveMax = document.getElementById('poReceiveMax');
             const receiveAllocations = document.getElementById('poReceiveAllocations');
             const receiveAllocationList = document.getElementById('poReceiveAllocationList');
@@ -1025,6 +1047,10 @@
                     receiveForm.setAttribute('action', trigger.getAttribute('data-po-action'));
                     receiveItemName.textContent = trigger.getAttribute('data-po-label') || 'This line';
 
+                    if (receiveBrand) {
+                        receiveBrand.value = trigger.getAttribute('data-po-brand') || '';
+                    }
+
                     try {
                         const parsed = JSON.parse(trigger.getAttribute('data-po-recipients') || '[]');
                         recipients = Array.isArray(parsed) ? parsed : [];
@@ -1231,7 +1257,7 @@
                 // the controller), so a long local PO never loses the tail
                 // of the form to max_input_vars.
                 boughtForm.addEventListener('submit', function () {
-                    const payload = { prices: {}, quantities: {}, boxes: {}, box_sizes: {} };
+                    const payload = { prices: {}, quantities: {}, boxes: {}, box_sizes: {}, brands: {} };
 
                     boughtForm.querySelectorAll('[data-price-line]').forEach(function (el) {
                         if (el.value !== '') {
@@ -1246,6 +1272,11 @@
                     });
                     boughtForm.querySelectorAll('[data-box-size-line]').forEach(function (el) {
                         payload.box_sizes[el.getAttribute('data-box-size-line')] = el.value;
+                    });
+                    boughtForm.querySelectorAll('[data-brand-line]').forEach(function (el) {
+                        if (el.value !== '') {
+                            payload.brands[el.getAttribute('data-brand-line')] = el.value;
+                        }
                     });
 
                     const boughtJson = document.getElementById('boughtJson');

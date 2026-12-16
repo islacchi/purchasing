@@ -11,10 +11,15 @@ use App\Models\ProcuringEntity;
 use App\Models\Project;
 use App\Models\ProjectItem;
 use App\Models\PurchaseOrder;
+use App\Models\PurchaseOrderItem;
+use App\Models\PurchaseOrderItemAllocation;
+use App\Models\PurchaseOrderReceipt;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Support\PurchaseReceipts;
 use Database\Seeders\AdminUserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class LocalPurchaseTest extends TestCase
@@ -427,7 +432,7 @@ class LocalPurchaseTest extends TestCase
         $po->refresh();
         $this->assertSame('draft', $po->status);
         $this->assertNull($po->items()->first()->unit_price);
-        $this->assertSame(0, \App\Models\PurchaseOrderReceipt::query()->count());
+        $this->assertSame(0, PurchaseOrderReceipt::query()->count());
     }
 
     public function test_local_purchase_order_cannot_be_sent_to_supplier(): void
@@ -476,7 +481,7 @@ class LocalPurchaseTest extends TestCase
         $poItem = $po->items()->firstOrFail();
         $this->assertSame(10, (int) $poItem->qty);
         $this->assertEquals(305.00, (float) $poItem->unit_price);
-        $this->assertSame(0, \App\Models\PurchaseOrderReceipt::query()->count());
+        $this->assertSame(0, PurchaseOrderReceipt::query()->count());
         $this->assertSame(0, (int) $f['projectItem']->fresh()->in_stock);
     }
 
@@ -1014,7 +1019,7 @@ class LocalPurchaseTest extends TestCase
             ])
             ->assertSessionHasErrors('quantities'); // all zero => nothing recorded
 
-        $this->assertSame(0, \App\Models\PurchaseOrderReceipt::query()->count());
+        $this->assertSame(0, PurchaseOrderReceipt::query()->count());
         $this->assertSame('draft', $po->refresh()->status);
         $this->assertNull($poItem->refresh()->unit_price);
     }
@@ -1038,29 +1043,29 @@ class LocalPurchaseTest extends TestCase
             'source' => PurchaseOrder::SOURCE_LOCAL,
         ]);
 
-        $line = \App\Models\PurchaseOrderItem::create([
+        $line = PurchaseOrderItem::create([
             'purchase_order_id' => $purchaseOrder->id,
             'item_id' => $item->id,
             'qty' => 80,
             'unit_price' => 100,
         ]);
 
-        \App\Models\PurchaseOrderItemAllocation::create([
+        PurchaseOrderItemAllocation::create([
             'purchase_order_item_id' => $line->id,
             'project_item_id' => $first->id,
             'qty' => 50,
         ]);
-        \App\Models\PurchaseOrderItemAllocation::create([
+        PurchaseOrderItemAllocation::create([
             'purchase_order_item_id' => $line->id,
             'project_item_id' => $second->id,
             'qty' => 30,
         ]);
 
-        \App\Support\PurchaseReceipts::finalize($line, $user->id, 30);
+        PurchaseReceipts::finalize($line, $user->id, 30);
         $this->assertSame(18, (int) $first->fresh()->in_stock);
         $this->assertSame(12, (int) $second->fresh()->in_stock);
 
-        \App\Support\PurchaseReceipts::finalize($line, $user->id, 50);
+        PurchaseReceipts::finalize($line, $user->id, 50);
         $this->assertSame(50, (int) $first->fresh()->in_stock);
         $this->assertSame(30, (int) $second->fresh()->in_stock);
         $this->assertSame('fulfilled', $first->fresh()->fulfillment_status);
@@ -1105,9 +1110,11 @@ class LocalPurchaseTest extends TestCase
 
         $po = PurchaseOrder::query()->latest('id')->firstOrFail();
 
+        $po->items()->firstOrFail()->update(['brand' => 'BrandExcel']);
+
         // Drop any workbook cached by an earlier test run so the download
         // rebuilds from the current code.
-        \Illuminate\Support\Facades\Storage::disk('local')
+        Storage::disk('local')
             ->delete('po-workbooks/'.$po->po_number.'.xlsx');
 
         $response = $this->actingAs($user)
@@ -1119,10 +1126,10 @@ class LocalPurchaseTest extends TestCase
 
         // Local purchases keep the internal quoted-price column.
         $path = 'po-workbooks/'.$po->po_number.'.xlsx';
-        $this->assertTrue(\Illuminate\Support\Facades\Storage::disk('local')->exists($path));
+        $this->assertTrue(Storage::disk('local')->exists($path));
 
         $zip = new \ZipArchive;
-        $zip->open(\Illuminate\Support\Facades\Storage::disk('local')->path($path));
+        $zip->open(Storage::disk('local')->path($path));
         $sheetXml = $zip->getFromName('xl/worksheets/sheet1.xml');
         $zip->close();
 
@@ -1130,6 +1137,44 @@ class LocalPurchaseTest extends TestCase
         $this->assertStringContainsString('Quoted Price', $sheetXml);
         $this->assertMatchesRegularExpression('/<c r="I\d+"/', $sheetXml);
         $this->assertStringContainsString('305.00', $sheetXml);
+        $this->assertStringContainsString('Brand: BrandExcel', $sheetXml);
+    }
+
+    public function test_bought_records_the_brand_on_the_receipt_and_the_line(): void
+    {
+        $user = $this->admin();
+        $supplier = Supplier::create(['name' => 'Bohol Cash Store']);
+        $f = $this->fixture($user);
+        $preplistItem = $f['preplistItem'];
+
+        $this->actingAs($user)
+            ->post(route('preplist.local-purchase.store', ['preplist' => $f['preplist']->id]), [
+                'supplier_id' => $supplier->id,
+                'selected' => [$preplistItem->id],
+                'lines' => [$preplistItem->id => ['qty' => 10, 'unit_price' => '']],
+            ])->assertSessionHasNoErrors();
+
+        $po = PurchaseOrder::query()->latest('id')->firstOrFail();
+        $poItem = $po->items()->firstOrFail();
+
+        $this->actingAs($user)
+            ->post(route('purchase-order.bought', ['purchaseOrder' => $po->id]), [
+                'quantities' => [$poItem->id => 10],
+                'prices' => [$poItem->id => '50.00'],
+                'brands' => [$poItem->id => 'BrandLocal'],
+            ])
+            ->assertSessionHasNoErrors();
+
+        // The receipt keeps what was bought; the line keeps it for the PO
+        // document too (a local line has no ordered brand).
+        $this->assertSame('BrandLocal', $poItem->receipts()->firstOrFail()->brand);
+        $this->assertSame('BrandLocal', $poItem->fresh()->brand);
+
+        $this->actingAs($user)
+            ->get(route('purchase-order.show', ['purchaseOrder' => $po->id]))
+            ->assertOk()
+            ->assertSee('Brand:')
+            ->assertSee('BrandLocal');
     }
 
     public function test_viewer_cannot_create_a_local_purchase_order(): void

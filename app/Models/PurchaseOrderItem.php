@@ -26,6 +26,7 @@ class PurchaseOrderItem extends Model
         'quotation_item_id',
         'preplist_item_id',
         'item_id',
+        'brand',
         'qty',
         'box_size',
         'cancelled_qty',

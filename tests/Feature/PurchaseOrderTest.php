@@ -1250,6 +1250,38 @@ class PurchaseOrderTest extends TestCase
         $this->assertSame(200, (int) $line->allocations()->sum('qty'));
     }
 
+    public function test_the_ordered_brand_is_snapshotted_and_the_received_brand_is_recorded(): void
+    {
+        $user = $this->admin();
+        $quoted = $this->quotedQuotation($user);
+        $quotation = $quoted['quotation'];
+
+        $quotationItem = $quotation->items()->orderBy('id')->firstOrFail();
+        $quotationItem->update(['brand' => 'BrandAlpha']);
+
+        $this->actingAs($user)
+            ->post(route('purchase-order.store'), $this->storePayload($quotation))
+            ->assertStatus(200);
+
+        $po = PurchaseOrder::query()->firstOrFail();
+        $line = $po->items()->where('quotation_item_id', $quotationItem->id)->firstOrFail();
+
+        // The line carries the brand that was ordered.
+        $this->assertSame('BrandAlpha', $line->brand);
+
+        $this->actingAs($user)->post(route('purchase-order.send', ['purchaseOrder' => $po->id]));
+
+        // Receiving records the brand that actually arrived.
+        $this->actingAs($user)
+            ->post(route('purchase-order.receive', ['purchaseOrder' => $po->id, 'purchaseOrderItem' => $line->id]), [
+                'received_qty' => 10,
+                'brand' => 'BrandDelivered',
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('BrandDelivered', $line->receipts()->firstOrFail()->brand);
+    }
+
     public function test_receive_toggle_rejects_stale_expected_state(): void
     {
         $user = $this->admin();

@@ -7,7 +7,7 @@ use App\Models\PreplistItem;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
 use App\Models\PurchaseOrderItemAllocation;
-use App\Models\PurchaseOrderReceipt;
+use App\Models\QuotationItem;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -22,7 +22,7 @@ use Illuminate\Support\Facades\DB;
 final class PurchaseOrderCreator
 {
     /**
-     * @param  array<int, array{quotation_item: \App\Models\QuotationItem, preplist_item: PreplistItem, qty: int, unit_price: float|string, min_remaining_months: int, box_size?: ?int}>  $lines
+     * @param  array<int, array{quotation_item: QuotationItem, preplist_item: PreplistItem, qty: int, unit_price: float|string, min_remaining_months: int, box_size?: ?int}>  $lines
      * @param  array{expected_delivery?: ?string, payment_terms?: ?string, deliver_to?: ?string, notes?: ?string}  $details
      */
     public static function createFor(int $createdBy, array $lines, array $details = []): PurchaseOrder
@@ -135,6 +135,7 @@ final class PurchaseOrderCreator
             'quotation_item_id' => $quotationItemId,
             'preplist_item_id' => $preplistItem->id,
             'item_id' => $preplistItem->item_id,
+            'brand' => $line['brand'] ?? null,
             'qty' => $line['qty'],
             'box_size' => $line['box_size'] ?? null,
             'unit_price' => $line['unit_price'],

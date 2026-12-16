@@ -274,7 +274,7 @@ class PurchaseOrderWorkbook
                 self::cell('E'.$itemRow, 4, $requirement),
                 self::cell('F'.$itemRow, 4, $isLocal ? null : $priceCell($purchaseOrderItem->unit_price)),
                 self::cell('G'.$itemRow, 4, $amountCellValue),
-                self::cell('H'.$itemRow, 4, null),
+                self::cell('H'.$itemRow, 4, $purchaseOrderItem->brand ? 'Brand: '.$purchaseOrderItem->brand : null),
             ];
 
             if ($showQuotedPrice) {

@@ -312,6 +312,7 @@ class PurchaseOrderController extends Controller
                 'unit_price' => $quotationItem->unit_price,
                 'min_remaining_months' => (int) ($row['min_remaining_months'] ?? $quotationItem->min_remaining_months ?? 0),
                 'box_size' => $lineBoxSize,
+                'brand' => $quotationItem->brand,
             ];
         }
 
@@ -548,6 +549,7 @@ class PurchaseOrderController extends Controller
         $expected = $request->validate([
             'received_qty' => ['nullable', 'integer', 'min:1'],
             'expected_received' => ['nullable', 'boolean'],
+            'brand' => ['nullable', 'string', 'max:255'],
             'delegations' => ['nullable', 'array'],
             'delegations.*' => ['integer', 'min:0'],
         ]);
@@ -627,8 +629,8 @@ class PurchaseOrderController extends Controller
             }
         }
 
-        DB::transaction(function () use ($request, $purchaseOrder, $purchaseOrderItem, $qty, $delegations) {
-            PurchaseReceipts::finalize($purchaseOrderItem, $request->user()->id, $qty, false, $delegations);
+        DB::transaction(function () use ($request, $purchaseOrder, $purchaseOrderItem, $qty, $delegations, $expected) {
+            PurchaseReceipts::finalize($purchaseOrderItem, $request->user()->id, $qty, false, $delegations, $expected['brand'] ?? null);
 
             $this->refreshReceiptStatus($purchaseOrder);
 
@@ -680,6 +682,7 @@ class PurchaseOrderController extends Controller
                 'quantities' => $request->input('quantities', []),
                 'boxes' => $request->input('boxes', []),
                 'box_sizes' => $request->input('box_sizes', []),
+                'brands' => $request->input('brands', []),
             ];
         }
 
@@ -688,6 +691,7 @@ class PurchaseOrderController extends Controller
             'quantities' => $bought['quantities'] ?? [],
             'boxes' => $bought['boxes'] ?? [],
             'box_sizes' => $bought['box_sizes'] ?? [],
+            'brands' => $bought['brands'] ?? [],
         ]);
 
         $validated = $request->validate([
@@ -699,12 +703,15 @@ class PurchaseOrderController extends Controller
             'boxes.*' => ['nullable', 'integer', 'min:0'],
             'box_sizes' => ['nullable', 'array'],
             'box_sizes.*' => ['nullable', 'integer', 'min:1'],
+            'brands' => ['nullable', 'array'],
+            'brands.*' => ['nullable', 'string', 'max:255'],
         ]);
 
         $prices = $validated['prices'] ?? [];
         $quantities = $validated['quantities'] ?? [];
         $boxes = $validated['boxes'] ?? [];
         $boxSizes = $validated['box_sizes'] ?? [];
+        $brands = $validated['brands'] ?? [];
 
         // Every line still open for purchase is recorded in this trip —
         // set its quantity to 0 to leave it unbought.
@@ -775,7 +782,7 @@ class PurchaseOrderController extends Controller
 
         $fullyBought = false;
 
-        DB::transaction(function () use ($request, $purchaseOrder, $pending, $prices, $boughtThisTrip, &$fullyBought) {
+        DB::transaction(function () use ($request, $purchaseOrder, $pending, $prices, $brands, $boughtThisTrip, &$fullyBought) {
             foreach ($pending as $line) {
                 $qty = $boughtThisTrip[$line->id];
 
@@ -787,9 +794,17 @@ class PurchaseOrderController extends Controller
                     $line->update(['unit_price' => $prices[$line->id]]);
                 }
 
+                $brand = trim((string) ($brands[$line->id] ?? ''));
+
+                // A local line has no ordered brand; keep the bought brand on
+                // the line too so the PO document shows it after the trip.
+                if ($brand !== '' && $line->brand === null) {
+                    $line->update(['brand' => $brand]);
+                }
+
                 // Local purchases may overage through box math (buying a full
                 // box beyond the outstanding need); supplier receipts stay strict.
-                PurchaseReceipts::finalize($line, $request->user()->id, $qty, true);
+                PurchaseReceipts::finalize($line, $request->user()->id, $qty, true, null, $brand !== '' ? $brand : null);
             }
 
             if ($purchaseOrder->issued_on === null) {

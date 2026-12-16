@@ -25,8 +25,9 @@ final class PurchaseReceipts
      *                                             assigned by the user. When omitted the
      *                                             receipt keeps the historical proportional
      *                                             split across the line's allocations.
+     * @param  string|null  $brand  The brand actually received/bought, when known.
      */
-    public static function finalize(PurchaseOrderItem $line, int $userId, int $qty, bool $allowOverage = false, ?array $delegations = null): void
+    public static function finalize(PurchaseOrderItem $line, int $userId, int $qty, bool $allowOverage = false, ?array $delegations = null, ?string $brand = null): void
     {
         $remaining = $line->countsInPieces() ? $line->remainingPieces() : $line->remainingQty();
 
@@ -42,11 +43,12 @@ final class PurchaseReceipts
 
         $delegations = is_array($delegations) ? array_filter($delegations, fn ($value) => (int) $value > 0) : [];
 
-        DB::transaction(function () use ($line, $userId, $qty, $delegations) {
+        DB::transaction(function () use ($line, $userId, $qty, $delegations, $brand) {
             $receipt = PurchaseOrderReceipt::create([
                 'purchase_order_item_id' => $line->id,
                 'received_by' => $userId,
                 'received_qty' => $qty,
+                'brand' => $brand !== null && trim($brand) !== '' ? trim($brand) : null,
                 'received_on' => today(),
             ]);
 

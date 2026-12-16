@@ -498,6 +498,7 @@ class PoCartController extends Controller
                         'unit_price' => $cartItem->quotationItem->unit_price,
                         'min_remaining_months' => $cartItem->quotationItem->min_remaining_months,
                         'box_size' => $supplierBox > 0 ? $supplierBox : null,
+                        'brand' => $cartItem->quotationItem->brand,
                     ];
                 }
                 $created[] = PurchaseOrderCreator::createFor($request->user()->id, $lines, $details);

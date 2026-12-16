@@ -24,6 +24,7 @@ class PurchaseOrderReceipt extends Model
         'purchase_order_item_id',
         'received_by',
         'received_qty',
+        'brand',
         'lot_no',
         'expiry_date',
         'received_on',
