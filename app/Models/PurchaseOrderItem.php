@@ -116,14 +116,41 @@ class PurchaseOrderItem extends Model
      */
     public function projectQuotedPrice(): ?float
     {
-        $prices = collect($this->preplistItem?->sources ?? [])
+        return $this->projectSourceAverage('awarded_unit_price');
+    }
+
+    /**
+     * The distinct unit costs recorded on the source project lines of this PO
+     * line, one value per project (duplicates collapsed), in project order.
+     *
+     * @return array<int, float>
+     */
+    public function projectUnitCosts(): array
+    {
+        return collect($this->preplistItem?->sources ?? [])
             ->groupBy(fn ($source) => $source->projectItem?->project_id)
-            ->map(fn ($group) => $group->first()->projectItem?->awarded_unit_price)
-            ->filter(fn ($price) => $price !== null)
-            ->map(fn ($price) => (float) $price)
+            ->map(fn ($group) => $group->first()->projectItem?->unit_cost)
+            ->filter(fn ($value) => $value !== null)
+            ->map(fn ($value) => (float) $value)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Average one project-line money column across the distinct source
+     * projects of this PO line (one value per project, blank ones skipped).
+     */
+    private function projectSourceAverage(string $column): ?float
+    {
+        $values = collect($this->preplistItem?->sources ?? [])
+            ->groupBy(fn ($source) => $source->projectItem?->project_id)
+            ->map(fn ($group) => $group->first()->projectItem?->{$column})
+            ->filter(fn ($value) => $value !== null)
+            ->map(fn ($value) => (float) $value)
             ->values();
 
-        return $prices->isEmpty() ? null : (float) $prices->avg();
+        return $values->isEmpty() ? null : (float) $values->avg();
     }
 
     /**

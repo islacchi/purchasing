@@ -1112,6 +1112,20 @@ class LocalPurchaseTest extends TestCase
 
         $po->items()->firstOrFail()->update(['brand' => 'BrandExcel']);
 
+        // The same item is also sourced from another project with a different
+        // unit cost: the workbook must show both, not an average.
+        $otherSource = $this->projectItem(
+            $this->project($user, $this->entity(['name' => 'DOH Bohol'])),
+            $f['item'],
+            ['unit_cost' => 280.00],
+        );
+
+        PreplistItemSource::create([
+            'preplist_item_id' => $f['preplistItem']->id,
+            'project_item_id' => $otherSource->id,
+            'qty' => 0,
+        ]);
+
         // Drop any workbook cached by an earlier test run so the download
         // rebuilds from the current code.
         Storage::disk('local')
@@ -1138,6 +1152,13 @@ class LocalPurchaseTest extends TestCase
         $this->assertMatchesRegularExpression('/<c r="I\d+"/', $sheetXml);
         $this->assertStringContainsString('305.00', $sheetXml);
         $this->assertStringContainsString('Brand: BrandExcel', $sheetXml);
+
+        // The project unit cost rides along in the next column, one value per
+        // source project.
+        $this->assertStringContainsString('Unit Cost', $sheetXml);
+        $this->assertMatchesRegularExpression('/<c r="J\d+"/', $sheetXml);
+        $this->assertStringContainsString('320.00', $sheetXml);
+        $this->assertStringContainsString('280.00', $sheetXml);
     }
 
     public function test_bought_records_the_brand_on_the_receipt_and_the_line(): void

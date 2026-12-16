@@ -240,9 +240,10 @@ class PurchaseOrderWorkbook
 
         if ($showQuotedPrice) {
             $headerCells[] = self::cell('I'.$headerRow, 2, $purchaseOrder->spansMultipleProjects() ? 'Average Quoted Price' : 'Quoted Price');
+            $headerCells[] = self::cell('J'.$headerRow, 2, 'Unit Cost');
         }
 
-        $rows[] = self::row($headerRow, $headerCells, 30, $showQuotedPrice ? '1:9' : '1:8');
+        $rows[] = self::row($headerRow, $headerCells, 30, $showQuotedPrice ? '1:10' : '1:8');
 
         $peso = fn (float $amount) => '₱ '.number_format($amount, 2);
         $priceCell = fn ($unitPrice) => $unitPrice === null ? 'TBD' : $peso((float) $unitPrice);
@@ -266,6 +267,13 @@ class PurchaseOrderWorkbook
             $quotedPrice = $showQuotedPrice ? $purchaseOrderItem->projectQuotedPrice() : null;
             $quotedPriceValue = $quotedPrice === null ? null : $peso($quotedPrice);
 
+            $unitCosts = $showQuotedPrice ? $purchaseOrderItem->projectUnitCosts() : [];
+            // One value per source project: the same item can sit on several
+            // projects with different unit costs, and all of them matter.
+            $unitCostValue = $unitCosts === []
+                ? null
+                : implode(' / ', array_map(fn (float $cost) => $peso($cost), $unitCosts));
+
             $itemCells = [
                 self::cell('A'.$itemRow, 4, (string) ($index + 1)),
                 self::cell('B'.$itemRow, 3, $itemName),
@@ -279,9 +287,10 @@ class PurchaseOrderWorkbook
 
             if ($showQuotedPrice) {
                 $itemCells[] = self::cell('I'.$itemRow, 4, $quotedPriceValue);
+                $itemCells[] = self::cell('J'.$itemRow, 4, $unitCostValue);
             }
 
-            $rows[] = self::row($itemRow, $itemCells, 18, $showQuotedPrice ? '1:9' : '1:8');
+            $rows[] = self::row($itemRow, $itemCells, 18, $showQuotedPrice ? '1:10' : '1:8');
         }
 
         $totalRow = $headerRow + $items->count() + 1;
@@ -444,9 +453,9 @@ class PurchaseOrderWorkbook
         }
         $mergeCells .= '</mergeCells>';
 
-        $lastColumn = $showQuotedPrice ? 'I' : 'H';
+        $lastColumn = $showQuotedPrice ? 'J' : 'H';
         $quotedColumnXml = $showQuotedPrice
-            ? '<col min="9" max="9" width="20" customWidth="1"/>'
+            ? '<col min="9" max="10" width="20" customWidth="1"/>'
             : '';
 
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'

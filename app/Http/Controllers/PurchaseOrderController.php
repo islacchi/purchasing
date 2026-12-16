@@ -374,12 +374,13 @@ class PurchaseOrderController extends Controller
 
         $path = $this->workbookPath($purchaseOrder);
 
-        if (! Storage::disk('local')->exists($path)) {
-            Storage::disk('local')->put(
-                $path,
-                PurchaseOrderWorkbook::build($purchaseOrder, $purchaseOrder->items)
-            );
-        }
+        // Always rebuild: the workbook is a derived view of the PO, and a
+        // cached copy would keep showing the state it was first generated in
+        // (e.g. local prices recorded after the first download).
+        Storage::disk('local')->put(
+            $path,
+            PurchaseOrderWorkbook::build($purchaseOrder, $purchaseOrder->items)
+        );
 
         return Storage::disk('local')->download($path, $purchaseOrder->po_number.'.xlsx');
     }
