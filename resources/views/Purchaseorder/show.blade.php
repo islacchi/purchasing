@@ -671,6 +671,12 @@
                                 Split proportionally
                             </button>
                         </div>
+                        <div class="mt-2 flex items-center gap-2">
+                            <label for="poReceiveDelegate" class="text-[10px] font-semibold uppercase tracking-wider text-gray-500">Quantity to delegate</label>
+                            <input id="poReceiveDelegate" type="text" readonly value="0"
+                                   class="w-20 rounded-lg border border-gray-200 bg-white px-2 py-1 text-right text-sm font-semibold text-gray-700"
+                                   aria-label="Quantity to delegate across projects">
+                        </div>
                         <div id="poReceiveAllocationList" class="mt-2 space-y-2"></div>
                         <p id="poReceiveAllocationTotal" class="mt-2 text-[11px] font-medium text-gray-500"></p>
                     </div>
@@ -682,7 +688,7 @@
                             class="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer">
                         Keep open
                     </button>
-                    <button type="submit"
+                    <button type="submit" id="poReceiveSubmit"
                             class="rounded-md bg-[#2a7a94] px-4 py-2 text-sm font-medium text-white hover:bg-[#236b80] transition-colors cursor-pointer">
                         Record receipt
                     </button>
@@ -843,10 +849,12 @@
             const receiveRemaining = document.getElementById('poReceiveRemaining');
             const receiveQty = document.getElementById('poReceiveQty');
             const receiveBrand = document.getElementById('poReceiveBrand');
+            const receiveSubmit = document.getElementById('poReceiveSubmit');
             const receiveMax = document.getElementById('poReceiveMax');
             const receiveAllocations = document.getElementById('poReceiveAllocations');
             const receiveAllocationList = document.getElementById('poReceiveAllocationList');
             const receiveAllocationTotal = document.getElementById('poReceiveAllocationTotal');
+            const receiveDelegate = document.getElementById('poReceiveDelegate');
             const receiveDistribute = document.getElementById('poReceiveDistribute');
 
             let recipients = [];
@@ -872,9 +880,25 @@
                     return sum + (Number.isFinite(value) ? Math.max(0, value) : 0);
                 }, 0);
                 const received = parseInt((receiveQty && receiveQty.value) || '0', 10) || 0;
-                const balanced = assigned === received;
 
-                receiveAllocationTotal.textContent = formatNumber(assigned) + ' of ' + formatNumber(received) + ' assigned';
+                // What can actually be delegated: the received quantity, capped
+                // by what the projects still need in total. The rest is surplus.
+                const capacity = recipients.reduce(function (sum, recipient) {
+                    return sum + Math.max(0, parseInt(recipient.limit, 10) || 0);
+                }, 0);
+                const delegateTarget = Math.min(received, capacity);
+                const surplus = received - delegateTarget;
+                const balanced = assigned === delegateTarget;
+
+                if (receiveDelegate) {
+                    receiveDelegate.value = formatNumber(delegateTarget);
+                    receiveDelegate.title = surplus > 0
+                        ? formatNumber(surplus) + ' surplus beyond the projects\' requirement'
+                        : '';
+                }
+
+                receiveAllocationTotal.textContent = formatNumber(assigned) + ' of ' + formatNumber(delegateTarget) + ' assigned'
+                    + (surplus > 0 ? ' · ' + formatNumber(surplus) + ' surplus' : '');
                 receiveAllocationTotal.classList.toggle('text-amber-700', ! balanced);
                 receiveAllocationTotal.classList.toggle('font-semibold', ! balanced);
                 receiveAllocationTotal.classList.toggle('text-gray-500', balanced);
@@ -1087,9 +1111,10 @@
                     const capacity = recipients.reduce(function (sum, recipient) {
                         return sum + Math.max(0, parseInt(recipient.limit, 10) || 0);
                     }, 0);
-                    const allowed = recipients.length >= 2
-                        ? Math.max(1, Math.min(outstanding, capacity))
-                        : Math.max(1, outstanding);
+                    // The full delivery can be recorded; what the projects
+                    // cannot take is surplus, not a reason to under-receive.
+                    const onlyExtra = recipients.length >= 2 && capacity <= 0;
+                    const allowed = Math.max(1, outstanding);
 
                     if (receiveNoun) {
                         receiveNoun.textContent = pack ? 'pieces' : 'units';
@@ -1100,16 +1125,23 @@
                             : '';
                     }
                     if (receiveQty) {
+                        receiveQty.disabled = false;
                         receiveQty.max = String(allowed);
                         receiveQty.value = String(allowed);
+                    }
+                    if (receiveSubmit) {
+                        receiveSubmit.disabled = false;
+                        receiveSubmit.classList.remove('opacity-50', 'cursor-not-allowed');
                     }
                     if (receiveMax) {
                         let text = outstanding > 0
                             ? 'of ' + outstanding + ' ' + (pack ? 'pieces' : 'units') + ' outstanding' + (pack ? ' — the order is packed in boxes of ' + pack : '')
                             : '';
 
-                        if (recipients.length >= 2 && capacity < outstanding) {
-                            text += ' · only ' + capacity + ' ' + (pack ? 'pieces' : 'units') + ' can still be assigned across the projects.';
+                        if (onlyExtra) {
+                            text += ' · every project is covered; the rest is surplus.';
+                        } else if (recipients.length >= 2 && capacity < outstanding) {
+                            text += ' · only ' + capacity + ' ' + (pack ? 'pieces' : 'units') + ' can still be assigned; the rest is surplus.';
                         }
 
                         receiveMax.textContent = text;

@@ -965,7 +965,8 @@ class PurchaseOrderTest extends TestCase
             ->get(route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id]))
             ->assertOk()
             ->assertSee('data-po-recipients', false)
-            ->assertSee('Delegation Project One');
+            ->assertSee('Delegation Project One')
+            ->assertSee('Quantity to delegate');
 
         // The source projects need 30 and 20, so a 25-unit order allocates
         // 15 to the first project and the remainder to the second.
