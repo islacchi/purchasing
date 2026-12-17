@@ -188,7 +188,8 @@
 
                         <div class="mb-2">
                             <label for="amount_awarded" class="mb-1 block text-[11px] font-semibold text-gray-600">Amount awarded</label>
-                            <input id="amount_awarded" type="number" min="0" step="0.01" name="amount_awarded" value="{{ $amountAwarded }}"
+                            <input id="amount_awarded" type="text" inputmode="decimal" autocomplete="off" data-number-input
+                                   name="amount_awarded" value="{{ $amountAwarded }}"
                                    class="h-9 w-full rounded-md border border-gray-300 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal-300">
                         </div>
 
@@ -331,7 +332,8 @@
                                    class="{{ $fieldClass }} text-right">
                         </div>
                         <div>
-                            <input type="number" min="0" step="0.01" name="items[{{ $i }}][unit_cost]" value="{{ $item['unit_cost'] ?? '' }}"
+                            <input type="text" inputmode="decimal" autocomplete="off" data-number-input
+                                   name="items[{{ $i }}][unit_cost]" value="{{ $item['unit_cost'] ?? '' }}"
                                    {{ $locked ? 'readonly' : '' }}
                                    title="{{ $lockTitle }}"
                                    class="{{ $fieldClass }} text-right">
@@ -344,7 +346,8 @@
                                    class="{{ $fieldClass }}">
                         </div>
                         <div>
-                            <input type="number" min="0" step="0.01" name="items[{{ $i }}][quoted_price]" value="{{ $item['quoted_price'] ?? '' }}"
+                            <input type="text" inputmode="decimal" autocomplete="off" data-number-input
+                                   name="items[{{ $i }}][quoted_price]" value="{{ $item['quoted_price'] ?? '' }}"
                                    {{ $locked ? 'readonly' : '' }}
                                    title="{{ $lockTitle }}"
                                    class="{{ $fieldClass }} text-right">
@@ -519,6 +522,27 @@
         const rowsContainer = document.getElementById('itemRows');
         const itemsJsonField = document.getElementById('itemsJson');
 
+        // Price inputs show thousands separators at rest ("3,292.41") and
+        // plain digits while editing; the JSON payload always carries the raw
+        // number so the server's numeric rule still passes.
+        function rawNumber(value) {
+            return String(value == null ? '' : value).replace(/,/g, '').trim();
+        }
+
+        function formatNumberInput(input) {
+            if (!input || input.readOnly) return;
+            const raw = rawNumber(input.value);
+            if (raw === '') {
+                input.value = '';
+                return;
+            }
+            const number = Number(raw);
+            if (!Number.isFinite(number)) return;
+            input.value = number.toLocaleString('en-PH', { maximumFractionDigits: 2 });
+        }
+        // The bulk-paste script (a separate IIFE) reuses the formatter.
+        window.__formatNumberInput = formatNumberInput;
+
         // Serialize the visible rows into the JSON payload the controller
         // reads on submit — items travel as one string so PHP's
         // max_input_vars never truncates the POST.
@@ -531,7 +555,7 @@
                 row.querySelectorAll('input, select').forEach(function (field) {
                     const match = field.name && field.name.match(/^items\[\d+\]\[([a-z_]+)\]$/);
                     if (match) {
-                        rowData[match[1]] = field.value;
+                        rowData[match[1]] = field.hasAttribute('data-number-input') ? rawNumber(field.value) : field.value;
                     }
                 });
 
@@ -543,9 +567,32 @@
             return rows;
         }
 
-        if (itemsJsonField && itemsJsonField.form) {
-            itemsJsonField.form.addEventListener('submit', function () {
+        const projectForm = itemsJsonField ? itemsJsonField.form : null;
+
+        if (projectForm) {
+            projectForm.addEventListener('submit', function () {
                 itemsJsonField.value = JSON.stringify(collectRows());
+                // Amount awarded posts as a normal field: strip the display
+                // separators before the browser serializes the form, then put
+                // them back if validation keeps the page open.
+                projectForm.querySelectorAll('[data-number-input]').forEach(function (input) {
+                    input.value = rawNumber(input.value);
+                });
+                setTimeout(function () {
+                    projectForm.querySelectorAll('[data-number-input]').forEach(formatNumberInput);
+                }, 0);
+            });
+        }
+
+        // Format on load (edit form) and after editing; strip while focused so
+        // the caret never fights the separators.
+        if (projectForm) {
+            projectForm.querySelectorAll('[data-number-input]').forEach(formatNumberInput);
+            projectForm.addEventListener('focusin', function (event) {
+                if (event.target.matches('[data-number-input]')) event.target.value = rawNumber(event.target.value);
+            });
+            projectForm.addEventListener('focusout', function (event) {
+                if (event.target.matches('[data-number-input]')) formatNumberInput(event.target);
             });
         }
         // A row cloned from an existing project item may be locked (used in a
@@ -654,8 +701,8 @@
             rows.forEach(function (row) {
                 const quantityField = row.querySelector('[name$="[quantity]"]');
                 const costField = row.querySelector('[name$="[unit_cost]"]');
-                const q = quantityField ? (parseFloat(quantityField.value) || 0) : 0;
-                const c = costField ? (parseFloat(costField.value) || 0) : 0;
+                const q = quantityField ? (parseFloat(rawNumber(quantityField.value)) || 0) : 0;
+                const c = costField ? (parseFloat(rawNumber(costField.value)) || 0) : 0;
                 qty += q;
                 est += q * c;
             });
@@ -1448,6 +1495,10 @@
                     var quotedRaw = String(valueFor(cells, mapping, 'quoted_price') || '').trim();
                     control(quotedField, quotedRaw === '' || (status.values.quoted_price !== null && status.values.quoted_price >= 0), status.problems, 'Quoted price must be a number ≥ 0');
 
+                    [costField, quotedField].forEach(function (field) {
+                        if (window.__formatNumberInput) window.__formatNumberInput(field);
+                    });
+
                     // Stock stays at zero on paste.
                     var stockField = template.querySelector('[name$="[in_stock]"]');
                     if (stockField) {
@@ -1749,7 +1800,9 @@
                         const field = fieldFor(row, key);
                         if (!field) return;
 
-                        const value = String(field.value).trim();
+                        const value = field.hasAttribute('data-number-input')
+                            ? String(field.value).replace(/,/g, '').trim()
+                            : String(field.value).trim();
                         let invalid = value === '';
 
                         if (!invalid && key === 'quantity') invalid = !(Number(value) >= 1);
