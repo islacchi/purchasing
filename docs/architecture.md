@@ -110,7 +110,7 @@ All live in `app/Support/`:
 ```
 purchasing/
 ├── app/
-│   ├── Console/Commands/    app:install, activity:prune, db:dump, notify:deadlines
+│   ├── Console/Commands/    app:install, app:reset-procurement, activity:prune, db:dump, notify:deadlines
 │   ├── Http/Controllers/    one controller per area (see below)
 │   ├── Http/Middleware/     EnsureModuleAccess, EnsureSessionIsActive, RejectTruncatedFormPost
 │   ├── Models/              Eloquent models
@@ -124,7 +124,7 @@ purchasing/
 │   └── purchasing_db.sql    committed dev snapshot
 ├── docs/                    this documentation set, RUNBOOK, Teaching Guide, specs
 ├── public/
-│   └── js/tailwind-play-cdn.js
+│   └── css/tailwind.css      precompiled Tailwind (rebuild with npm run build:css)
 ├── resources/
 │   ├── templates/           RFQ and PO letterhead templates
 │   └── views/               Blade screens

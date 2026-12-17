@@ -89,11 +89,24 @@ every minute (Windows Task Scheduler or cron). Without it, run the commands
 manually. `notify:deadlines` supports `--days=N` and `--dry-run`;
 `activity:prune` supports `--days=N` and `--dry-run`.
 
+## Resetting procurement data
+
+`php artisan app:reset-procurement` clears the procurement chain and restarts
+its numbering:
+
+- Clears purchase-order receipts/allocations/lines/orders, the PO cart,
+  quotation items/quotations, prep-list items/sources/prep lists, and
+  `number_sequences` - so PO/PL/RFQ numbering starts again at 0001.
+- Keeps projects, items, suppliers, procuring entities, users, roles and the
+  activity trail.
+- Takes an automatic MySQL backup first (skip with `--no-backup`).
+- `--dry-run` only prints row counts; `--force` skips the confirmation.
+
 ## Printing
 
 | Surface | Output |
 |---------|--------|
-| Prep-list comparison | Hidden `#preplistPrintSheet`, officio landscape, best-price / best-expiry marks. |
+| Prep-list comparison | Hidden `#preplistPrintSheet`, officio landscape, project brand/reference/cost columns, best-price / best-expiry marks. |
 | Project summary | Folio (8.5 × 13 in) landscape sheet in a print preview modal. |
 | Purchase order | Excel workbook and a PDF (dompdf). |
 | Activity logs | The table itself, with the print stylesheet releasing the app shell's fixed-height scroll containers so every row prints. |

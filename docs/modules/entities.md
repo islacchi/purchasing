@@ -30,7 +30,14 @@ Only what the jurisdiction needs is stored:
 
 ## Behaviour
 
-- Search and CRUD for both tabs.
+- Both tabs are server-side: search, a Filter popover, and pagination with a
+  per-page selector, all alphabetical by name.
+  - Procuring entities filter by **entity type** and **project link**
+    (with / without projects).
+  - Suppliers filter by **history** (has quotations / has purchase orders /
+    no activity yet).
+- The page itself does not scroll: the toolbar and footer stay put and only
+  the table scrolls, like the Projects module.
 - The profile page shows the record's details; for a supplier it also shows
   **purchase history**: every item bought from that supplier with order
   counts, average, best and latest price, spend and share.

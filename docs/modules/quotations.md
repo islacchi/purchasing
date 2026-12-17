@@ -96,8 +96,17 @@ prices, totals, suggestions, highlights and aggregates server-side.
 ## Printing
 
 The prep list's print-only sheet (`#preplistPrintSheet`) prints the comparison
-in landscape with the best price and best expiry marks. See
-[Operations](../operations.md).
+in officio landscape:
+
+- Item, Brand, Project ref., Unit cost, Quoted price, Unit, Qty and Total
+  quantity come from the compiled projects, followed by one column per
+  supplier (named after the supplier) and the Suggested supplier.
+- Brand shows only the project's brand. Project-derived cells separate each
+  compiled project with a dashed divider, and Unit cost / Quoted price add a
+  weighted total when an item spans several projects.
+- Best price and best expiry marks are kept per supplier.
+
+See [Operations](../operations.md).
 
 ## Related
 

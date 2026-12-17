@@ -57,6 +57,18 @@ project-level status enum.
 - `syncItems()` reconciles instead of wiping: existing rows are matched and
   updated, new rows created, and removed rows deleted only when unsourced.
 
+## Form behaviour
+
+- **Entity** is a type-to-search combobox: typing filters the procuring
+  entities in a scrollable panel; arrow keys, Enter and Escape work, and the
+  value is carried in a hidden field so server validation is unchanged.
+- Item rows distinguish **required** fields (Description, Category, Unit,
+  Quantity, Unit cost) from optional ones (Box of, Brand, Quoted price,
+  In stock). A row with any data must fill the required fields; the form
+  highlights them, lists the problems per line and refuses to submit.
+- Unit cost, Quoted price and Amount awarded display thousands separators
+  (`3,292.41`) at rest, plain digits while editing, and post raw numbers.
+
 ## Print and Excel output
 
 - A folio-sized print sheet (8.5 × 13 in, landscape) renders in a print

@@ -12,7 +12,7 @@ php artisan test
 
 - PHPUnit 11, feature tests using `RefreshDatabase` on **in-memory SQLite** -
   the development database is never touched.
-- Baseline at the time of writing: **339 passed / 2027 assertions**.
+- Baseline at the time of writing: **365 passed / 2237 assertions**.
 - Suites cover every module and the cross-cutting rules:
 
 | Area | Suites |
@@ -23,6 +23,7 @@ php artisan test
 | Purchase orders / cart | `PurchaseOrderTest`, `CartTest`, `LocalPurchaseTest` |
 | Catalog / entities | `ItemCatalogTest`, `EntityTest` |
 | Settings | `ActivityLogTest`, `ActivityLogPruneTest`, `BackupTest`, `BackupRestoreTest`, `PaginationTest`, `ToastSetupReminderTest` |
+| Setup / maintenance | `InstallCommandTest`, `ResetProcurementDataTest` |
 | Notifications / forms | `DeliveryNotificationsTest`, `FormSizeGuardTest` |
 
 Quotation upload tests patch worksheet XML inside a generated RFQ workbook to

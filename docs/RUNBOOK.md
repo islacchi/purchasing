@@ -99,7 +99,7 @@ The Restore button requires typing `RESTORE` and takes a fresh safety snapshot f
 Known case: the quotation's prep list row is gone — only possible through direct database edits, because the app now deletes unprogressed quotations together with their prep list and refuses to delete a prep list that has any progressed quotation. Fix: if the quotation is no longer needed, **Manage → Delete quotation** (permanent). If it must be kept, recreate the prep list with the same items, then repoint the quotation's `preplist_id` to it via Tinker (`php artisan tinker`).
 
 **"The login page loads but looks broken (no styling)"**
-The self-hosted stylesheet failed to load. First check: **APP_URL in `.env` points at the address the other PCs use** (e.g. `http://192.168.0.10:8000`, not `localhost`) — if it doesn't, every `asset()` URL resolves to the viewer's own machine and icons/logo/stylesheet all break. Second: confirm `public\js\tailwind-play-cdn.js` exists (§7). If the file is missing, copy it from any git clone of the repo — it is committed.
+The self-hosted stylesheet failed to load. First check: **APP_URL in `.env` points at the address the other PCs use** (e.g. `http://192.168.0.10:8000`, not `localhost`) — if it doesn't, every `asset()` URL resolves to the viewer's own machine and icons/logo/stylesheet all break. Second: confirm `public\css\tailwind.css` exists (§7). If the file is missing, rebuild it with `npm run build:css` or copy it from any checkout — it is committed.
 
 **"Windows Update rebooted the server during office hours"**
 MySQL restart-during-write is the only risk; the app is transaction-safe, so no data is corrupted. Move future reboots off-hours (Settings → Windows Update → Active hours) and exclude the project folder and the MySQL `data` directory from anti-virus scanning to prevent file lock-ups.
@@ -110,7 +110,7 @@ MySQL restart-during-write is the only risk; the app is transaction-safe, so no 
 
 - The app is served on the **office LAN only, over plain HTTP** — accepted because the office network is physically controlled. If that changes (guest Wi-Fi, shared devices from outside, anything on the 2.4 GHz password on the wall), this decision is void: put the app behind HTTPS with an internal certificate from day one.
 - Login is rate-limited (throttle on the login POST) and CSRF-protected; role-based permissions are enforced server-side; a user with a missing module grant cannot perform the action even by guessing the URL.
-- Sessions die after **20 minutes idle** and **8 hours absolute** — on a shared front-desk PC this is the primary defense against someone walking up to an unlocked session. People should still click **Sign out**.
+- Sessions expire after **8 hours of inactivity** (`SESSION_LIFETIME`) and **8 hours absolute** (`SESSION_ABSOLUTE_LIFETIME`, enforced by middleware), and the cookie does not survive closing the browser (`SESSION_EXPIRE_ON_CLOSE=true`) - on a shared front-desk PC this is the primary defense against someone walking up to an unlocked session. People should still click **Sign out**.
 - MySQL should listen on `127.0.0.1` only (default in XAMPP). If you ever change the DB to listen on the LAN, set a real password in `.env` **and** in the MySQL user — otherwise anyone on the network owns the data.
 - `APP_DEBUG` must stay `false` in `.env` on the real server. If it is `true`, any visitor sees internal paths and SQL on error pages — set it false today.
 - `.env` contains the database password and `APP_KEY`. Treat the USB with the back-ups like a spare key: drawer, not desk.
@@ -119,10 +119,10 @@ MySQL restart-during-write is the only risk; the app is transaction-safe, so no 
 
 ## 7. Internet-independence guarantee
 
-As of **2026-11**, the app loads **no external resources**: the Tailwind Play CDN was replaced by a self-hosted copy, committed at `public/js/tailwind-play-cdn.js` (Tailwind browser build **v3.0.0**, SHA-256 `176e894661aa9cdc9a5cba6c720044cbbf7b8bd80d1c9a142a7c24b1b6c50d15`).
+As of **2026-12**, the app loads **no external resources**: Tailwind is precompiled into `public/css/tailwind.css`, built from `resources/css/app.css` with `npm run build:css`. The old browser runtime `public/js/tailwind-play-cdn.js` is no longer loaded by any view.
 
-- **Never update this file casually.** The UI was written against Tailwind v3 semantics; do not swap in Tailwind v4 or a newer browser build without redesign time.
-- The repo is the source of truth (public/js is committed); if the file is lost, `git checkout` restores it.
+- The compiled stylesheet is committed. If it is lost, rebuild it (`npm install`, then `npm run build:css`) or copy it from any checkout.
+- After changing a view's utility classes, rebuild the stylesheet and commit the result — the runtime no longer generates classes on the fly.
 - Verification: stop the internet connection on the server and browse to the app — everything must look and behave identically. Do this check once after every server change.
 
 ---

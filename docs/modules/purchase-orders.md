@@ -57,9 +57,10 @@ draft → sent → partially_received → completed
   the PO moves to `partially_received` or `completed`. A fully received line
   is locked; un-marking is refused server-side. `expected_received` guards
   against stale pages.
-- **Cancel** is allowed before completion. If part of the order arrived,
-  only the unreceived remainder is cancelled; received stock and its project
-  allocations stay untouched. A reason can be recorded.
+- **Cancel** is allowed while the order is neither completed nor already
+  cancelled (the action is not rendered for those). If part of the order
+  arrived, only the unreceived remainder is cancelled; received stock and its
+  project allocations stay untouched. A reason can be recorded.
 - **Delete** is Administrator-only and limited to `draft` / `cancelled`.
 
 ## Units and prices
