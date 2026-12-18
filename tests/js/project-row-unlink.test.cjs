@@ -25,9 +25,9 @@ function unlinkRowFor(dom) {
 function boot() {
     const dom = new JSDOM(`<!DOCTYPE html><html><body>
         <div class="item-row is-locked bg-gray-50">
-            <input type="text" name="items[0][description]" value="Amoxicillin 500mg capsule" readonly
-                   title="Locked — used in PL-2026-0201. Remove it from the prep list first to change it."
-                   class="w-full px-2.5 py-1.5 rounded-md border text-sm cursor-not-allowed border-gray-200 bg-gray-50 text-gray-500 pr-7">
+            <textarea name="items[0][description]" readonly
+                      title="Locked — used in PL-2026-0201. Remove it from the prep list first to change it."
+                      class="w-full px-2.5 py-1.5 rounded-md border text-sm cursor-not-allowed border-gray-200 bg-gray-50 text-gray-500 pr-7">Amoxicillin 500mg capsule</textarea>
             <select name="items[0][category]" disabled
                     class="w-full px-2.5 py-1.5 rounded-md border text-sm cursor-not-allowed border-gray-200 bg-gray-50 text-gray-500">
                 <option value="drugs and medicines" selected>Drugs and medicines</option>
@@ -48,7 +48,7 @@ function boot() {
 
 test('unlink strips the lock state and greyed-out styling from a cloned row', () => {
     const { document, row } = boot();
-    const description = document.querySelector('input[name="items[0][description]"]');
+    const description = document.querySelector('textarea[name="items[0][description]"]');
     const category = document.querySelector('select[name="items[0][category]"]');
     const quantity = document.querySelector('input[name="items[0][quantity]"]');
     const checkbox = document.querySelector('.item-select');

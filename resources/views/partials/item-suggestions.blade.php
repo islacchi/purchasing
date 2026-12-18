@@ -49,7 +49,7 @@
         function isDescriptionInput(el) {
             return !!el
                 && el.matches
-                && el.matches('input[name$="[description]"]')
+                && el.matches('input[name$="[description]"], textarea[name$="[description]"]')
                 && rowsContainer.contains(el);
         }
 
@@ -240,7 +240,7 @@
             }, delay);
         }
 
-        rowsContainer.querySelectorAll('input[name$="[description]"]').forEach(initInput);
+        rowsContainer.querySelectorAll('input[name$="[description]"], textarea[name$="[description]"]').forEach(initInput);
 
         rowsContainer.addEventListener('focusin', function (event) {
             if (!isDescriptionInput(event.target) || event.target.readOnly || event.target.disabled) {

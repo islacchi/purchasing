@@ -260,7 +260,7 @@
                     </div>
                     <div id="itemRows" class="overflow-x-auto lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
                          data-suggestions-url="{{ route('projects.item-suggestions') }}">
-                        <div class="sticky top-0 z-10 grid grid-cols-[2.5rem_minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,0.45fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,0.9fr)_44px] gap-2 bg-[#0e5266] px-3 py-2">
+                        <div class="sticky top-0 z-10 grid grid-cols-[2.5rem_minmax(0,3fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,0.45fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,0.9fr)_44px] gap-2 bg-[#0e5266] px-3 py-2">
                             <div class="text-center text-[10px] font-semibold uppercase tracking-wider text-white">Item no.</div>
                             <div class="text-[10px] font-semibold uppercase tracking-wider text-white">Description</div>
                             <div class="text-[10px] font-semibold uppercase tracking-wider text-white">Category</div>
@@ -284,14 +284,13 @@
                                 ? 'cursor-not-allowed border-gray-200 bg-gray-50 text-gray-500'
                                 : 'border-gray-300 bg-white focus:outline-none focus:ring-2 focus:ring-teal-300');
                     @endphp
-                    <div class="item-row grid grid-cols-[2.5rem_minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,0.45fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,0.9fr)_44px] gap-2 items-center border-t border-gray-100 px-3 py-1.5 {{ $locked ? 'is-locked' : '' }}">
+                    <div class="item-row grid grid-cols-[2.5rem_minmax(0,3fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,0.45fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,0.9fr)_44px] gap-2 items-center border-t border-gray-100 px-3 py-1.5 {{ $locked ? 'is-locked' : '' }}">
                         <div class="item-no text-center text-xs text-gray-500"></div>
                         <div class="relative min-w-0">
-                            <input type="text" name="items[{{ $i }}][description]" value="{{ $item['description'] ?? '' }}"
-                                   {{ $locked ? 'readonly' : '' }}
-                                   title="{{ $lockTitle }}"
-                                   autocomplete="off"
-                                   class="{{ $fieldClass }} {{ $locked ? 'pr-7' : '' }}">
+                            <textarea rows="1" name="items[{{ $i }}][description]"
+                                      {{ $locked ? 'readonly' : '' }}
+                                      title="{{ $lockTitle }}"
+                                      class="{{ $fieldClass }} resize-none overflow-hidden leading-5 {{ $locked ? 'pr-7' : '' }}">{{ $item['description'] ?? '' }}</textarea>
                             @if ($locked)
                                 <svg class="locked-indicator pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M16.5 10.5V7.75a4.5 4.5 0 1 0-9 0v2.75M5.25 10.5h13.5a.75.75 0 0 1 .75.75v8.5a.75.75 0 0 1-.75.75H5.25a.75.75 0 0 1-.75-.75v-8.5a.75.75 0 0 1 .75-.75Z"/>
@@ -543,6 +542,18 @@
         // The bulk-paste script (a separate IIFE) reuses the formatter.
         window.__formatNumberInput = formatNumberInput;
 
+        // Description fields grow with their content (up to three rows) so a
+        // long item name stays readable without making every row tall.
+        function autoGrowField(field) {
+            if (!field || field.tagName !== 'TEXTAREA') return;
+            field.style.height = 'auto';
+            const lineHeight = parseFloat(getComputedStyle(field).lineHeight) || 20;
+            const maxHeight = lineHeight * 3 + 16;
+            field.style.height = Math.min(field.scrollHeight, maxHeight) + 'px';
+            field.style.overflowY = field.scrollHeight > maxHeight ? 'auto' : 'hidden';
+        }
+        window.__autoGrowField = autoGrowField;
+
         // Serialize the visible rows into the JSON payload the controller
         // reads on submit — items travel as one string so PHP's
         // max_input_vars never truncates the POST.
@@ -552,7 +563,7 @@
             rowsContainer.querySelectorAll('.item-row').forEach(function (row) {
                 const rowData = {};
 
-                row.querySelectorAll('input, select').forEach(function (field) {
+                row.querySelectorAll('input, select, textarea').forEach(function (field) {
                     const match = field.name && field.name.match(/^items\[\d+\]\[([a-z_]+)\]$/);
                     if (match) {
                         rowData[match[1]] = field.hasAttribute('data-number-input') ? rawNumber(field.value) : field.value;
@@ -595,6 +606,14 @@
                 if (event.target.matches('[data-number-input]')) formatNumberInput(event.target);
             });
         }
+
+        rowsContainer.querySelectorAll('textarea[name$="[description]"]').forEach(autoGrowField);
+        rowsContainer.addEventListener('input', function (event) {
+            if (event.target.matches('textarea[name$="[description]"]')) autoGrowField(event.target);
+        });
+        window.addEventListener('resize', function () {
+            rowsContainer.querySelectorAll('textarea[name$="[description]"]').forEach(autoGrowField);
+        });
         // A row cloned from an existing project item may be locked (used in a
         // prep list) — freshly created rows must never inherit the lock.
         window.__unlinkRow = function unlinkRow(template) {
@@ -611,7 +630,7 @@
             // classes and the "Locked — …" tooltip on the clone, so a fresh
             // row on an edit form would still look disabled. Restore the
             // editable styling as well.
-            template.querySelectorAll('input:not([type="checkbox"]), select').forEach(function (el) {
+            template.querySelectorAll('input:not([type="checkbox"]), select, textarea').forEach(function (el) {
                 el.classList.remove('cursor-not-allowed', 'border-gray-200', 'bg-gray-50', 'text-gray-500', 'pr-7');
                 el.classList.add('border-gray-300', 'bg-white', 'focus:outline-none', 'focus:ring-2', 'focus:ring-teal-300');
                 el.removeAttribute('title');
@@ -643,6 +662,7 @@
             } else {
                 rowsContainer.appendChild(template);
             }
+            template.querySelectorAll('textarea[name$="[description]"]').forEach(autoGrowField);
         }
 
         // Selection (delete) mode: the item checkboxes are only shown after the
@@ -680,7 +700,7 @@
         // A fully empty row blocks the button, but a partially-filled row does not.
         function isRowFilled(row) {
             if (!row) return false;
-            const fields = row.querySelectorAll('input, select');
+            const fields = row.querySelectorAll('input, select, textarea');
             for (let i = 0; i < fields.length; i++) {
                 const field = fields[i];
                 if (field.classList.contains('item-select')) continue;
@@ -744,7 +764,7 @@
             }
             window.__unlinkRow(template);
 
-            template.querySelectorAll('input[type="text"], input[type="number"]').forEach(function (input) {
+            template.querySelectorAll('input[type="text"], input[type="number"], textarea').forEach(function (input) {
                 input.value = '';
                 input.name = input.name.replace(/items\[\d+\]/, `items[${newIndex}]`);
             });
@@ -792,7 +812,7 @@
             let hasContent = false;
             for (let i = 0; i < rows.length && ! hasContent; i++) {
                 const row = rows[i];
-                const fields = row.querySelectorAll('input, select');
+                const fields = row.querySelectorAll('input, select, textarea');
                 for (let j = 0; j < fields.length; j++) {
                     const field = fields[j];
                     if (field.classList.contains('item-select')) continue;
@@ -1393,7 +1413,7 @@
                     return window.__unlinkRow(existing.cloneNode(true));
                 }
                 var wrapper = document.createElement('div');
-                wrapper.innerHTML = '<div class="item-row grid grid-cols-[2.5rem_minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,0.45fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,0.9fr)_44px] gap-2 items-center border-t border-gray-100 px-3 py-1.5"><div class="item-no text-center text-xs text-gray-500"></div><div><input type="text" name="items[0][description]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><select name="items[0][category]" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"><option value="">Select...</option><option value="drugs and medicines">Drugs and medicines</option><option value="supplies and equipments">Supplies and equipments</option></select></div><div><input type="text" name="items[0][unit]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="1" max="10000" step="1" name="items[0][box_size]" value="" placeholder="Box of…" inputmode="numeric" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="1" name="items[0][quantity]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="0" step="0.01" name="items[0][unit_cost]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="text" maxlength="255" name="items[0][brand]" value="" placeholder="Optional" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="0" step="0.01" name="items[0][quoted_price]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="0" step="1" name="items[0][in_stock]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300" placeholder="0"></div><div class="checkbox-cell pb-2 hidden"><input type="checkbox" class="item-select w-4 h-4 rounded border-gray-300"></div></div>';
+                wrapper.innerHTML = '<div class="item-row grid grid-cols-[2.5rem_minmax(0,3fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,0.45fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,0.9fr)_44px] gap-2 items-center border-t border-gray-100 px-3 py-1.5"><div class="item-no text-center text-xs text-gray-500"></div><div><textarea rows="1" name="items[0][description]" class="w-full resize-none overflow-hidden px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"></textarea></div><div><select name="items[0][category]" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"><option value="">Select...</option><option value="drugs and medicines">Drugs and medicines</option><option value="supplies and equipments">Supplies and equipments</option></select></div><div><input type="text" name="items[0][unit]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="1" max="10000" step="1" name="items[0][box_size]" value="" placeholder="Box of…" inputmode="numeric" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="1" name="items[0][quantity]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="0" step="0.01" name="items[0][unit_cost]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="text" maxlength="255" name="items[0][brand]" value="" placeholder="Optional" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="0" step="0.01" name="items[0][quoted_price]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300"></div><div><input type="number" min="0" step="1" name="items[0][in_stock]" value="" class="w-full px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-sm text-right focus:outline-none focus:ring-2 focus:ring-teal-300" placeholder="0"></div><div class="checkbox-cell pb-2 hidden"><input type="checkbox" class="item-select w-4 h-4 rounded border-gray-300"></div></div>';
                 return wrapper.firstElementChild;
             }
 
@@ -1421,7 +1441,7 @@
             // tick) can be reused for pasted rows instead of being left
             // stranded on top while new rows are appended below it.
             function isRowEmpty(row) {
-                var fields = row.querySelectorAll('input, select');
+                var fields = row.querySelectorAll('input, select, textarea');
                 for (var i = 0; i < fields.length; i++) {
                     var field = fields[i];
                     if (field.classList.contains('item-select')) continue;
@@ -1455,7 +1475,7 @@
                     } else {
                         var newIndex = rowsContainer.querySelectorAll('.item-row').length;
 
-                        template.querySelectorAll('input, select').forEach(function (field) {
+                        template.querySelectorAll('input, select, textarea').forEach(function (field) {
                             if (field.name) {
                                 field.name = field.name.replace(/items\[\d+\]/, 'items[' + newIndex + ']');
                             }
@@ -1467,6 +1487,7 @@
 
                     var descriptionField = template.querySelector('[name$="[description]"]');
                     descriptionField.value = status.values.description;
+                    if (window.__autoGrowField) window.__autoGrowField(descriptionField);
                     control(descriptionField, status.values.description !== '', status.problems, 'Description is required');
 
                     var categoryField = template.querySelector('[name$="[category]"]');
@@ -1522,7 +1543,7 @@
                 // Renumber every row sequentially so keys stay unique even if
                 // rows were deleted since the page loaded.
                 rowsContainer.querySelectorAll('.item-row').forEach(function (row, index) {
-                    row.querySelectorAll('input, select').forEach(function (field) {
+                    row.querySelectorAll('input, select, textarea').forEach(function (field) {
                         if (field.name) {
                             field.name = field.name.replace(/items\[\d+\]/, 'items[' + index + ']');
                         }
@@ -1762,7 +1783,7 @@
 
             function rowHasData(row) {
                 return Array.prototype.some.call(
-                    row.querySelectorAll('input, select'),
+                    row.querySelectorAll('input, select, textarea'),
                     function (field) {
                         return !field.classList.contains('item-select') && String(field.value).trim() !== '';
                     },

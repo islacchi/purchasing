@@ -441,7 +441,8 @@ class ProjectTest extends TestCase
             ->assertSee('value="'.$project->amount_awarded.'"', false)
             ->assertSee('name="procuring_entity_id" value="'.$entity->id.'"', false)
             ->assertSee($entity->name)
-            ->assertSee('value="Mefenamic Capsule - 500mg"', false);
+            ->assertSee('name="items[0][description]"', false)
+            ->assertSee('Mefenamic Capsule - 500mg');
     }
 
     public function test_project_can_be_updated(): void
