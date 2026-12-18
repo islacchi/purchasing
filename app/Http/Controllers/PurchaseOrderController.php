@@ -29,7 +29,7 @@ class PurchaseOrderController extends Controller
     {
         if (str_contains($exception->getMessage(), 'UNIQUE') || str_contains($exception->getMessage(), 'unique')) {
             throw ValidationException::withMessages([
-                'items' => 'Something went wrong while creating the purchase order. Please try again.',
+                'items' => 'One of these lines is already on a purchase order (someone may have ordered it first). Refresh the page and try again.',
             ]);
         }
 
@@ -116,6 +116,49 @@ class PurchaseOrderController extends Controller
     }
 
     /**
+     * Purchase order number already ordering each prep-list item behind this
+     * quotation, keyed by prep-list item id. A line counts whether it was
+     * created from this quotation or from another supplier's quotation for
+     * the same requirement.
+     *
+     * @return array<int, string|null>
+     */
+    private function orderedPurchaseOrderNumbers(Quotation $quotation): array
+    {
+        $preplistItemIds = $quotation->preplist?->items->pluck('id') ?? collect();
+        $quotationItemIds = $quotation->items->pluck('id');
+        $preplistIdByQuotationItem = $quotation->items->pluck('preplist_item_id', 'id');
+
+        $orderedLines = PurchaseOrderItem::query()
+            ->with('purchaseOrder:id,po_number')
+            ->where(function ($query) use ($preplistItemIds, $quotationItemIds) {
+                $query->whereIn('preplist_item_id', $preplistItemIds);
+
+                if ($quotationItemIds->isNotEmpty()) {
+                    $query->orWhereIn('quotation_item_id', $quotationItemIds);
+                }
+            })
+            ->get();
+
+        $numbers = [];
+
+        foreach ($orderedLines as $line) {
+            $ids = array_filter([
+                $line->preplist_item_id,
+                $line->quotation_item_id !== null
+                    ? $preplistIdByQuotationItem[$line->quotation_item_id] ?? null
+                    : null,
+            ]);
+
+            foreach ($ids as $id) {
+                $numbers[(int) $id] ??= $line->purchaseOrder?->po_number;
+            }
+        }
+
+        return $numbers;
+    }
+
+    /**
      * Prepare a draft purchase order from an awarded quotation.
      */
     public function create(int $rfq)
@@ -137,8 +180,12 @@ class PurchaseOrderController extends Controller
 
         $quotationItems = $quotation->items->keyBy('preplist_item_id');
 
+        // A requirement is ordered once: lines already on a purchase order
+        // (from this quotation or another supplier's) are taken off the list.
+        $orderedPoByPreplistItem = $this->orderedPurchaseOrderNumbers($quotation);
+
         $items = $quotation->preplist->items
-            ->map(function (PreplistItem $preplistItem) use ($quotationItems) {
+            ->map(function (PreplistItem $preplistItem) use ($quotationItems, $orderedPoByPreplistItem) {
                 $quotationItem = $quotationItems->get($preplistItem->id);
                 $unit = $preplistItem->item?->unit ?? '';
 
@@ -188,15 +235,22 @@ class PurchaseOrderController extends Controller
                         ->unique()
                         ->values()
                         ->all(),
+                    'ordered_po' => $orderedPoByPreplistItem[$preplistItem->id] ?? null,
                 ];
             })
-            // Lines fully covered by on-hand stock never appear on the PO prep list.
-            ->filter(fn (array $item) => $item['remaining'] > 0)
+            ->values();
+
+        // Lines fully covered by on-hand stock never appear on the PO prep
+        // list, and neither do lines already on a purchase order.
+        $orderedCount = $items->filter(fn (array $item) => $item['ordered_po'] !== null)->count();
+        $items = $items
+            ->filter(fn (array $item) => $item['remaining'] > 0 && $item['ordered_po'] === null)
             ->values();
 
         return view('Purchaseorder.create', [
             'quotation' => $quotation,
             'items' => $items,
+            'orderedCount' => $orderedCount,
         ]);
     }
 
@@ -239,6 +293,7 @@ class PurchaseOrderController extends Controller
 
         $preplistItems = $quotation->preplist->items->keyBy('id');
         $quotationItems = $quotation->items->keyBy('id');
+        $orderedPoByPreplistItem = $this->orderedPurchaseOrderNumbers($quotation);
 
         $selected = collect($validated['items'])->filter(
             fn ($row) => filter_var($row['included'] ?? false, FILTER_VALIDATE_BOOLEAN),
@@ -262,6 +317,18 @@ class PurchaseOrderController extends Controller
             $preplistItem = $preplistItems->get($quotationItem->preplist_item_id);
             $requestedPieces = $preplistItem?->remainingPieces() ?? 0;
             $requested = $preplistItem?->displayQuantity() ?? 0;
+
+            // One purchase order per requirement, no matter which supplier's
+            // quotation the line would come from.
+            $existingPo = $preplistItem !== null
+                ? ($orderedPoByPreplistItem[$preplistItem->id] ?? null)
+                : null;
+
+            if ($existingPo !== null) {
+                throw ValidationException::withMessages([
+                    'items' => '"'.($preplistItem->item?->name ?? 'Item').'" is already on purchase order '.$existingPo.'. A requirement can only be ordered once.',
+                ]);
+            }
 
             // Lines fully covered by on-hand stock are never ordered.
             if ($requestedPieces <= 0) {
