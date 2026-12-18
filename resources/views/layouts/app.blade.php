@@ -38,6 +38,19 @@
         html.sidebar-expanded .sidebar-user { padding-right: 12px; }
         html.sidebar-expanded .sidebar-user .label { max-width: 130px; }
 
+        /* Below lg the sidebar is an overlay drawer: content keeps the full
+           width and the drawer slides in over it instead of squeezing it. */
+        @media (max-width: 1023px) {
+            #sidebar { width: 16rem; transform: translateX(-100%); }
+            html.sidebar-mobile-open #sidebar { transform: translateX(0); }
+            #mainContent, html.sidebar-expanded #mainContent { margin-left: 0; }
+            html.sidebar-mobile-open .label { max-width: 160px; opacity: 1; }
+            html.sidebar-mobile-open #userMenu .signout-label { display: inline; }
+            html.sidebar-mobile-open .user-caret { display: block; }
+            .flash-success-overlay, html.sidebar-expanded .flash-success-overlay { left: 2rem; }
+            .toast-setup-reminder-overlay, html.sidebar-expanded .toast-setup-reminder-overlay { left: 2rem; }
+        }
+
         /*
          * Success flash overlay.
          * Transparent, non-blocking layer pinned to the exact rectangle the
@@ -101,6 +114,9 @@
     @endphp
 
     <div class="flex h-screen overflow-hidden">
+
+        {{-- Mobile drawer backdrop (the sidebar is fixed, so this sits under it) --}}
+        <div id="sidebarMobileOverlay" class="fixed inset-0 z-40 hidden bg-gray-900/50 lg:hidden"></div>
 
         {{-- Sidebar --}}
         <aside id="sidebar" class="fixed left-0 top-0 h-screen bg-[#0e3a4c] flex flex-col items-center pt-0 z-50 transition-all duration-300 overflow-hidden">
@@ -298,10 +314,18 @@
        <div id="mainContent" class="flex min-w-0 flex-1 flex-col h-screen transition-all duration-300">
 
             {{-- Header --}}
-            <header class="h-[80px] bg-[#0e5266] flex items-center justify-between px-8 shrink-0">
-                <h1 class="text-white text-2xl font-bold tracking-wide uppercase">
-                    @yield('page-title', 'PAGE TITLE')
-                </h1>
+            <header class="h-[80px] bg-[#0e5266] flex items-center justify-between gap-3 px-4 lg:px-8 shrink-0">
+                <div class="flex min-w-0 items-center gap-3">
+                    <button type="button" id="sidebarMobileToggle" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar"
+                            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white/80 transition-colors hover:bg-white/10 hover:text-white lg:hidden">
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/>
+                        </svg>
+                    </button>
+                    <h1 class="min-w-0 truncate text-white text-xl lg:text-2xl font-bold tracking-wide uppercase">
+                        @yield('page-title', 'PAGE TITLE')
+                    </h1>
+                </div>
                 <div class="flex items-center gap-4">
                     @yield('header-actions')
 
@@ -362,7 +386,7 @@
             </header>
 
             {{-- Content --}}
-            <main class="flex-1 overflow-y-auto bg-gray-100 p-8">
+            <main class="flex-1 overflow-y-auto bg-gray-100 p-4 lg:p-8">
                 @include('partials.flash-success')
                 @include('partials.toast-setup-reminder')
                 @yield('content')
@@ -603,6 +627,28 @@
         syncIcon();
     });
 
+    // Mobile drawer: the hamburger opens the fixed sidebar over a backdrop.
+    const mobileToggle = document.getElementById('sidebarMobileToggle');
+    const mobileOverlay = document.getElementById('sidebarMobileOverlay');
+
+    function setMobileSidebar(open) {
+        document.documentElement.classList.toggle('sidebar-mobile-open', open);
+        mobileToggle?.setAttribute('aria-expanded', open ? 'true' : 'false');
+        mobileOverlay?.classList.toggle('hidden', ! open);
+    }
+
+    mobileToggle?.addEventListener('click', function () {
+        setMobileSidebar(! document.documentElement.classList.contains('sidebar-mobile-open'));
+    });
+    mobileOverlay?.addEventListener('click', function () {
+        setMobileSidebar(false);
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && document.documentElement.classList.contains('sidebar-mobile-open')) {
+            setMobileSidebar(false);
+        }
+    });
+
     const notifBell = document.getElementById('notifBell');
     const notifPanel = document.getElementById('notifPanel');
 
@@ -760,6 +806,7 @@
     }
 </script>
 @include('partials.animations')
+@include('partials.form-guard')
 {{-- Cart badge pop: one-shot scale pulse on load when the header count has
      changed since the last page view (persisted in localStorage). --}}
 @if ($headerCartCount > 0)

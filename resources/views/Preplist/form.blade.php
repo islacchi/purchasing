@@ -98,7 +98,7 @@
         </div>
     @endif
 
-    <form id="prepListForm" action="{{ $isEdit ? route('preplist.update', ['preplist' => $prepList->id]) : route('preplist.store') }}" method="POST" class="flex flex-1 min-h-0 flex-col gap-4">
+    <form id="prepListForm" data-dirty-guard action="{{ $isEdit ? route('preplist.update', ['preplist' => $prepList->id]) : route('preplist.store') }}" method="POST" class="flex flex-1 min-h-0 flex-col gap-4">
         @csrf
         {{-- The selection travels as one JSON payload (filled on submit; see the script below) so PHP's max_input_vars never applies. --}}
         <input type="hidden" name="sources_json" id="sourcesJson">

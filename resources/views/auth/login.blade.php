@@ -42,5 +42,6 @@
     </div>
 
     @include('partials.animations')
+    @include('partials.form-guard')
 </body>
 </html>

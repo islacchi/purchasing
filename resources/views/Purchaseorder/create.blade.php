@@ -72,7 +72,7 @@
             </div>
         @endif
 
-        <form id="poForm" method="POST" action="{{ route('purchase-order.store') }}" class="flex min-h-0 flex-1 flex-col">
+        <form id="poForm" data-dirty-guard method="POST" action="{{ route('purchase-order.store') }}" class="flex min-h-0 flex-1 flex-col">
             @csrf
             {{-- The items travel as one JSON payload so PHP's max_input_vars never applies (see the script below). --}}
             <input type="hidden" name="poItems_json" id="poItemsJson">
