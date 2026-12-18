@@ -326,6 +326,69 @@ class PurchaseOrderTest extends TestCase
             ->assertSee('July Region VII batch');
     }
 
+    public function test_an_item_already_on_a_purchase_order_is_hidden_and_refused_again(): void
+    {
+        $user = $this->admin();
+        $quoted = $this->quotedQuotation($user);
+        $quotation = $quoted['quotation'];
+
+        $firstQuotationItem = $quotation->items()->orderBy('id')->firstOrFail();
+        $firstPreplistItem = $firstQuotationItem->preplistItem;
+
+        // Order only the first item of the quotation.
+        $payload = $this->storePayload($quotation);
+        $payload['items'] = [$firstQuotationItem->id => $payload['items'][$firstQuotationItem->id]];
+
+        $this->actingAs($user)
+            ->post(route('purchase-order.store'), $payload)
+            ->assertStatus(200);
+
+        $purchaseOrder = PurchaseOrder::query()->firstOrFail();
+
+        // The preparation page hides the ordered item and keeps the rest.
+        $this->actingAs($user)
+            ->get(route('purchase-order.create', ['rfq' => $quotation->id]))
+            ->assertOk()
+            ->assertSee('already on a purchase order')
+            ->assertDontSee($firstPreplistItem->item->name);
+
+        // A second supplier quoting the same requirement cannot order it again.
+        $secondSupplier = Supplier::create(['name' => 'Second Supplier']);
+        $secondQuotation = Quotation::create([
+            'preplist_id' => $quotation->preplist_id,
+            'supplier_id' => $secondSupplier->id,
+            'created_by' => $user->id,
+            'rfq_number' => sprintf('RFQ-%d-%04d', (int) now()->year, ++self::$rfqSequence),
+            'generated_at' => now(),
+        ]);
+        $secondQuotationItem = QuotationItem::create([
+            'quotation_id' => $secondQuotation->id,
+            'preplist_item_id' => $firstPreplistItem->id,
+            'unit_price' => 90.00,
+            'quoted_at' => now(),
+        ]);
+
+        $this->actingAs($user)
+            ->post(route('purchase-order.store'), [
+                'quotation_id' => $secondQuotation->id,
+                'items' => [
+                    $secondQuotationItem->id => [
+                        'quotation_item_id' => (string) $secondQuotationItem->id,
+                        'included' => '1',
+                        'qty' => '5',
+                        'min_remaining_months' => '0',
+                    ],
+                ],
+            ])
+            ->assertSessionHasErrors('items');
+
+        $this->assertDatabaseCount('purchase_orders', 1);
+        $this->assertStringContainsString(
+            $purchaseOrder->po_number,
+            (string) session('errors')?->first('items'),
+        );
+    }
+
     public function test_posting_the_create_form_via_the_json_payload_persists_the_draft(): void
     {
         $user = $this->admin();

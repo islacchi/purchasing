@@ -98,6 +98,17 @@
                             </span>
                         </div>
 
+                        @if ($orderedCount > 0)
+                            <div class="flex items-start gap-3 border-b border-amber-100 bg-amber-50 px-6 py-3">
+                                <svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 9v3.75m0 3.75h.008M10.29 3.86 1.82 18a1.5 1.5 0 0 0 1.29 2.25h17.78a1.5 1.5 0 0 0 1.29-2.25L13.71 3.86a1.5 1.5 0 0 0-2.58 0Z"/>
+                                </svg>
+                                <p class="text-xs text-amber-700">
+                                    {{ $orderedCount }} item{{ $orderedCount === 1 ? '' : 's' }} already on a purchase order {{ $orderedCount === 1 ? 'was' : 'were' }} removed from this list. A requirement can only be ordered once.
+                                </p>
+                            </div>
+                        @endif
+
                         @if ($quotedCount === 0)
                             <div class="flex items-start gap-3 border-b border-amber-100 bg-amber-50 px-6 py-3">
                                 <svg class="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
