@@ -1315,6 +1315,47 @@ class QuotationTest extends TestCase
             ->assertSee('₱ 305.50 / Box');
     }
 
+    public function test_quotation_upload_rejects_items_outside_the_rfq_scope(): void
+    {
+        Storage::fake('local');
+
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity);
+        $firstItem = $this->item(['name' => 'ScopedItemOne']);
+        $secondItem = $this->item(['name' => 'ScopedItemTwo']);
+        $firstSource = $this->projectItem($project, $firstItem, ['quantity' => 10]);
+        $secondSource = $this->projectItem($project, $secondItem, ['quantity' => 10]);
+        $supplier = Supplier::create(['name' => 'Scope Supplier']);
+
+        $preplist = $this->compile($user, [
+            'name' => 'Scope batch',
+            'sources' => [$firstSource->id, $secondSource->id],
+            'shelf_life' => [$firstSource->id => 0, $secondSource->id => 0],
+        ]);
+
+        $preplistItems = PreplistItem::query()->orderBy('id')->get();
+        $firstLine = $preplistItems[0];
+        $secondLine = $preplistItems[1];
+
+        // The supplier's file prices both prep-list items...
+        $binary = $this->patchToLegacyRfqLayout(
+            $this->generatedWorkbook($user, $preplist, $supplier, [$firstLine->id, $secondLine->id]),
+            [18, 19],
+        );
+        $binary = $this->fillUnitPrices($binary, [18 => '10.00', 19 => '20.00']);
+
+        $quotation = Quotation::query()->firstOrFail();
+
+        // ...but the RFQ later narrowed to the first item only.
+        $quotation->update(['requested_preplist_item_ids' => [$firstLine->id]]);
+
+        $this->upload($user, $quotation, $binary)
+            ->assertSessionHasErrors('document');
+
+        $this->assertDatabaseCount('quotation_items', 0);
+    }
+
     public function test_quotation_upload_rejects_non_positive_unit_prices(): void
     {
         Storage::fake('local');

@@ -777,27 +777,16 @@ class QuotationController extends Controller
      * item name alone is ambiguous — same name, different unit is two
      * different lines.
      *
-     * First narrows to items covered by this quotation's RFQ scope; if
-     * exactly one candidate is in scope, that wins regardless of unit. Then
-     * falls back to matching the row's unit against the candidate's display
-     * unit. Throws when still ambiguous.
+     * The candidate rows all belong to this quotation's RFQ scope and share
+     * the same item name, so the row's unit decides between them. Throws
+     * when it still matches several or none.
      *
      * @param  array<string, mixed>  $row
      * @param  Collection<int, PreplistItem>  $candidates
      */
-    private function resolveQuotedPreplistItem(array $row, $candidates, Quotation $quotation): PreplistItem
+    private function resolveQuotedPreplistItem(array $row, $candidates): PreplistItem
     {
-        // The quotation's RFQ scope already tells us which prep list items
-        // this supplier was asked to quote. If exactly one candidate with
-        // this name is in scope, use it — no need to parse the unit column.
-        $requestedIds = $quotation->trackedPreplistItemIds();
-        $inScope = $candidates->filter(fn (PreplistItem $p) => in_array($p->id, $requestedIds, true));
-
-        if ($inScope->count() === 1) {
-            return $inScope->first();
-        }
-
-        // Fall back to matching the row's unit against the candidate's unit.
+        // Match the row's unit against the candidate's unit.
         $unit = strtolower(trim((string) ($row['unit'] ?? '')));
         $matches = $candidates->filter(fn (PreplistItem $preplistItem) => strtolower(trim($preplistItem->displayUnit())) === $unit);
 
@@ -894,6 +883,10 @@ class QuotationController extends Controller
             $itemsByName[mb_strtolower(trim($preplistItem->item?->name ?? 'Item'))][] = $preplistItem;
         }
 
+        // Only the items this supplier was actually asked to quote are in
+        // play: a file row for anything else must never be priced.
+        $requestedIds = $quotation->trackedPreplistItemIds();
+
         $updates = [];
 
         foreach ($parsed['items'] as $row) {
@@ -906,13 +899,28 @@ class QuotationController extends Controller
                 ]);
             }
 
+            $inScope = $candidates->filter(
+                fn (PreplistItem $preplistItem) => in_array((int) $preplistItem->id, $requestedIds, true)
+            );
+
+            if ($inScope->isEmpty()) {
+                // A blank row for an item that was never requested is just
+                // leftover template text; a price for it is not acceptable.
+                if ($row['unit_price'] === null) {
+                    continue;
+                }
+
+                throw ValidationException::withMessages([
+                    'document' => 'The uploaded file quotes "'.$row['description'].'", which was not part of this supplier\'s RFQ. Remove that row or re-issue the RFQ with the item included.',
+                ]);
+            }
+
             // Same item name on different units is two different lines, so a
-            // submitted row only maps onto a single candidate when its unit
-            // picks the right one — or when the quotation’s RFQ scope only
-            // covers one of them.
-            $preplistItem = $candidates->count() === 1
-                ? $candidates->first()
-                : $this->resolveQuotedPreplistItem($row, $candidates, $quotation);
+            // submitted row only maps onto a single in-scope candidate when
+            // its unit picks the right one.
+            $preplistItem = $inScope->count() === 1
+                ? $inScope->first()
+                : $this->resolveQuotedPreplistItem($row, $inScope);
 
             if ($row['unit_price'] !== null && $row['unit_price'] <= 0) {
                 throw ValidationException::withMessages([
