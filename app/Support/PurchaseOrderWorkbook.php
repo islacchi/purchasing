@@ -79,6 +79,11 @@ class PurchaseOrderWorkbook
     {
         $purchaseOrder->loadMissing(['quotation.preplist', 'supplier', 'items.preplistItem.sources.projectItem', 'items.allocations.projectItem.project', 'items.receipts']);
 
+        // Alphabetical line order, matching the prep list and the PO page.
+        $items = $items
+            ->sortBy(fn (PurchaseOrderItem $item) => mb_strtolower($item->item?->name ?? ''))
+            ->values();
+
         $quotation = $purchaseOrder->quotation;
         $supplier = $purchaseOrder->supplier;
 

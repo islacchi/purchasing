@@ -358,7 +358,7 @@ class PreplistController extends Controller
         ]);
 
         $preplistItemById = $preplist->items()
-            ->with('sources.projectItem')
+            ->with(['item', 'sources.projectItem'])
             ->get()
             ->keyBy('id');
 
@@ -678,6 +678,8 @@ class PreplistController extends Controller
             $items = collect($file['items'])
                 ->map(fn ($id) => $itemsById->get((int) $id))
                 ->filter()
+                // Alphabetical rows in the RFQ and in the saved item scope.
+                ->sortBy(fn (PreplistItem $item) => mb_strtolower($item->item?->name ?? ''))
                 ->values();
 
             $workbooks[] = [
@@ -978,7 +980,13 @@ class PreplistController extends Controller
 
         $shelfLife = $validated['shelf_life'] ?? [];
 
-        foreach ($projectItems->groupBy('item_id') as $itemId => $group) {
+        // Items are created alphabetically so every later list (comparison,
+        // RFQ, PO) reads in the same order.
+        $groups = $projectItems
+            ->groupBy('item_id')
+            ->sortBy(fn ($group) => mb_strtolower($group->first()->item?->name ?? ''));
+
+        foreach ($groups as $itemId => $group) {
             $minimumShelfLife = $group
                 ->map(fn (ProjectItem $projectItem) => (int) ($shelfLife[$projectItem->id]
                     ?? $projectItem->item?->default_min_shelf_life_months

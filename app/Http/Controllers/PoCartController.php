@@ -33,6 +33,7 @@ class PoCartController extends Controller
                 'quotationItem.quotation',
                 'quotationItem.preplistItem.item',
                 'quotationItem.preplistItem.sources.projectItem',
+                'quotationItem.preplistItem.item',
             ])
             ->get();
 
@@ -397,6 +398,7 @@ class PoCartController extends Controller
                 'quotationItem.quotation.supplier',
                 'quotationItem.quotation',
                 'quotationItem.preplistItem.sources.projectItem',
+                'quotationItem.preplistItem.item',
             ])
             ->get();
 

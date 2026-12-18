@@ -15,7 +15,9 @@
         $supplier = $purchaseOrder->supplier;
         $quotation = $purchaseOrder->quotation;
         $prepList = $quotation?->preplist;
-        $items = $purchaseOrder->items;
+        $items = $purchaseOrder->items
+            ->sortBy(fn ($item) => mb_strtolower($item->item?->name ?? ''))
+            ->values();
 
         $status = $purchaseOrder->statusLabel();
         $statusStyles = [

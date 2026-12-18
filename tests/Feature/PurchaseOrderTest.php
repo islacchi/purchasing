@@ -15,6 +15,7 @@ use App\Models\Quotation;
 use App\Models\QuotationItem;
 use App\Models\Supplier;
 use App\Models\User;
+use App\Support\PurchaseOrderCreator;
 use Carbon\Carbon;
 use Database\Seeders\AdminUserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -229,6 +230,36 @@ class PurchaseOrderTest extends TestCase
             'notes' => 'Deliver in a single shipment.',
             'items' => $items,
         ];
+    }
+
+    public function test_purchase_order_lines_are_written_alphabetically(): void
+    {
+        $user = $this->admin();
+        $quoted = $this->quotedQuotation($user);
+        $first = $quoted['items'][0];  // AlphaItemAlpha
+        $second = $quoted['items'][1]; // BetaItemBeta
+
+        // Reversed input order on purpose.
+        $purchaseOrder = PurchaseOrderCreator::createFor($user->id, [
+            [
+                'quotation_item' => $second['quotation_item'],
+                'preplist_item' => $second['preplist_item'],
+                'qty' => 5,
+                'unit_price' => 250.00,
+                'min_remaining_months' => 0,
+            ],
+            [
+                'quotation_item' => $first['quotation_item'],
+                'preplist_item' => $first['preplist_item'],
+                'qty' => 5,
+                'unit_price' => 305.00,
+                'min_remaining_months' => 0,
+            ],
+        ]);
+
+        $names = $purchaseOrder->items()->with('item')->get()->pluck('item.name')->all();
+
+        $this->assertSame(['AlphaItemAlpha', 'BetaItemBeta'], $names);
     }
 
     public function test_purchase_order_index_shows_empty_state_when_none_exist(): void

@@ -27,6 +27,8 @@ final class PurchaseOrderCreator
      */
     public static function createFor(int $createdBy, array $lines, array $details = []): PurchaseOrder
     {
+        $lines = self::sortLines($lines);
+
         return DB::transaction(function () use ($createdBy, $lines, $details) {
             $quotation = $lines[0]['quotation_item']->quotation;
 
@@ -64,6 +66,8 @@ final class PurchaseOrderCreator
         if ($lines === []) {
             throw new \InvalidArgumentException('Select at least one line to raise a local purchase order.');
         }
+
+        $lines = self::sortLines($lines);
 
         $supplierId = (int) ($details['supplier_id'] ?? 0);
 
@@ -108,6 +112,21 @@ final class PurchaseOrderCreator
 
             return $purchaseOrder;
         });
+    }
+
+    /**
+     * Alphabetical line order (by item name), so every PO document and list
+     * reads in the same order as the prep list it came from.
+     *
+     * @param  array<int, array{preplist_item: PreplistItem}>  $lines
+     * @return array<int, array>
+     */
+    private static function sortLines(array $lines): array
+    {
+        return collect($lines)
+            ->sortBy(fn (array $line) => mb_strtolower($line['preplist_item']->item?->name ?? ''))
+            ->values()
+            ->all();
     }
 
     private static function createDraftHeader(int $createdBy, ?int $quotationId, int $supplierId, string $source, array $details, ?string $status = null, ?string $issuedOn = null): PurchaseOrder

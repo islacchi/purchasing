@@ -60,7 +60,7 @@
             </tr>
         </thead>
         <tbody>
-            @foreach ($purchaseOrder->items as $item)
+            @foreach ($purchaseOrder->items->sortBy(fn ($item) => mb_strtolower($item->item?->name ?? ''))->values() as $item)
                 @php
                     $quotBox = $item->box_size === null && $item->quotationItem?->supplier_box_size !== null
                         ? (int) $item->quotationItem->supplier_box_size : 0;

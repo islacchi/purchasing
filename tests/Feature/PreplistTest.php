@@ -93,6 +93,68 @@ class PreplistTest extends TestCase
         return Preplist::query()->latest('id')->firstOrFail();
     }
 
+    public function test_preplist_items_are_saved_alphabetically(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity);
+        $zeta = $this->projectItem($project, $this->item(['name' => 'Zeta Item']), ['quantity' => 5]);
+        $alpha = $this->projectItem($project, $this->item(['name' => 'Alpha Item']), ['quantity' => 5]);
+
+        // Submitted in reverse order on purpose.
+        $preplist = $this->compile($user, [
+            'name' => 'Alphabetical batch',
+            'sources' => [$zeta->id, $alpha->id],
+            'shelf_life' => [$zeta->id => 0, $alpha->id => 0],
+        ]);
+
+        $names = PreplistItem::query()
+            ->where('preplist_id', $preplist->id)
+            ->join('items', 'items.id', '=', 'preplist_items.item_id')
+            ->orderBy('preplist_items.id')
+            ->pluck('items.name')
+            ->all();
+
+        $this->assertSame(['Alpha Item', 'Zeta Item'], $names);
+    }
+
+    public function test_generate_rfq_excel_orders_items_alphabetically(): void
+    {
+        Storage::fake('local');
+
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity);
+        $zeta = $this->projectItem($project, $this->item(['name' => 'ZetaItem']));
+        $alpha = $this->projectItem($project, $this->item(['name' => 'AlphaItem']));
+
+        $preplist = $this->compile($user, [
+            'name' => 'Ordered batch',
+            'sources' => [$zeta->id, $alpha->id],
+            'shelf_life' => [$zeta->id => 0, $alpha->id => 0],
+        ]);
+
+        $items = PreplistItem::query()->get()->keyBy('item_id');
+        $supplier = Supplier::create(['name' => 'Triple Tact']);
+
+        // The selection arrives reversed; the workbook must not follow it.
+        $response = $this->actingAs($user)->postJson(
+            route('preplist.generate-rfq.excel', ['preplist' => $preplist->id]),
+            [
+                'files' => [[
+                    'supplier' => $supplier->name,
+                    'items' => [$items[$zeta->id]->id, $items[$alpha->id]->id],
+                ]],
+            ],
+        );
+
+        $response->assertOk();
+
+        $xml = $this->sheetXmlFromXlsx($response->getContent());
+
+        $this->assertLessThan(strpos($xml, 'ZetaItem'), strpos($xml, 'AlphaItem'));
+    }
+
     public function test_preplist_index_lists_real_database_records(): void
     {
         $user = $this->admin();
