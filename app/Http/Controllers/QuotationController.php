@@ -287,7 +287,9 @@ class QuotationController extends Controller
             $quotation->setRelation('preplist', $preplist);
         });
 
-        $preplistItems = $preplist->items->values();
+        $preplistItems = $preplist->items
+            ->sortBy(fn (PreplistItem $preplistItem) => mb_strtolower($preplistItem->item?->name ?? ''))
+            ->values();
 
         // One lookup for every "already on a PO" mark on the page instead of
         // one exists() query per offer cell.
@@ -681,6 +683,7 @@ class QuotationController extends Controller
         $trackedItemIds = $quotation->trackedPreplistItemIds();
         $items = $preplist?->items
             ? $preplist->items
+                ->sortBy(fn (PreplistItem $preplistItem) => mb_strtolower($preplistItem->item?->name ?? ''))
                 ->filter(fn (PreplistItem $preplistItem) => in_array((int) $preplistItem->id, $trackedItemIds, true))
                 ->map(function (PreplistItem $preplistItem) {
                     $unit = $preplistItem->displayUnit();

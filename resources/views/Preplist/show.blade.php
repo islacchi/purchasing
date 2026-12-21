@@ -43,7 +43,9 @@
         }
         $projectTotals = collect($perProject);
 
-        $itemRows = $preplist->items->map(function ($preplistItem) {
+        $itemRows = $preplist->items
+            ->sortBy(fn ($preplistItem) => mb_strtolower($preplistItem->item?->name ?? ''))
+            ->map(function ($preplistItem) {
             $displayUnit = $preplistItem->displayUnit();
             $requested = $preplistItem->displayQuantity();
             $mixed = $preplistItem->hasMixedBoxSizes();

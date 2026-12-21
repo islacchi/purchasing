@@ -116,6 +116,15 @@ class PreplistTest extends TestCase
             ->all();
 
         $this->assertSame(['Alpha Item', 'Zeta Item'], $names);
+
+        // The detail page renders them in that same order, not in the
+        // database's physical order.
+        $content = $this->actingAs($user)
+            ->get(route('preplist.show', ['preplist' => $preplist->id]))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertLessThan(strpos($content, 'Zeta Item'), strpos($content, 'Alpha Item'));
     }
 
     public function test_generate_rfq_excel_orders_items_alphabetically(): void

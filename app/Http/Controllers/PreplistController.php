@@ -270,6 +270,7 @@ class PreplistController extends Controller
         $preplist->load(['items.item', 'items.sources.projectItem']);
 
         $lines = $preplist->items
+            ->sortBy(fn (PreplistItem $preplistItem) => mb_strtolower($preplistItem->item?->name ?? ''))
             ->map(function (PreplistItem $preplistItem) {
                 $sources = $preplistItem->sources;
                 $awardedPrices = $sources
@@ -593,6 +594,7 @@ class PreplistController extends Controller
         $preplist->load(['items.item', 'items.sources.projectItem.project']);
 
         $items = $preplist->items
+            ->sortBy(fn (PreplistItem $preplistItem) => mb_strtolower($preplistItem->item?->name ?? ''))
             ->map(function (PreplistItem $preplistItem) {
                 return [
                     'key' => (string) $preplistItem->id,

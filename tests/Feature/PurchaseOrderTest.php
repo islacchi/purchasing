@@ -260,6 +260,14 @@ class PurchaseOrderTest extends TestCase
         $names = $purchaseOrder->items()->with('item')->get()->pluck('item.name')->all();
 
         $this->assertSame(['AlphaItemAlpha', 'BetaItemBeta'], $names);
+
+        // The PO page renders the lines in the same order.
+        $content = $this->actingAs($user)
+            ->get(route('purchase-order.show', ['purchaseOrder' => $purchaseOrder->id]))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertLessThan(strpos($content, 'BetaItemBeta'), strpos($content, 'AlphaItemAlpha'));
     }
 
     public function test_purchase_order_index_shows_empty_state_when_none_exist(): void

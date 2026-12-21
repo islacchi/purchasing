@@ -185,6 +185,7 @@ class PurchaseOrderController extends Controller
         $orderedPoByPreplistItem = $this->orderedPurchaseOrderNumbers($quotation);
 
         $items = $quotation->preplist->items
+            ->sortBy(fn (PreplistItem $preplistItem) => mb_strtolower($preplistItem->item?->name ?? ''))
             ->map(function (PreplistItem $preplistItem) use ($quotationItems, $orderedPoByPreplistItem) {
                 $quotationItem = $quotationItems->get($preplistItem->id);
                 $unit = $preplistItem->item?->unit ?? '';

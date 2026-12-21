@@ -560,6 +560,41 @@ class QuotationTest extends TestCase
         @unlink($temporaryPath);
     }
 
+    public function test_quotation_show_lists_items_alphabetically(): void
+    {
+        Storage::fake('local');
+
+        $user = $this->admin();
+        $project = $this->project($user, $this->entity());
+        $zeta = $this->projectItem($project, $this->item(['name' => 'Zeta Item']));
+        $alpha = $this->projectItem($project, $this->item(['name' => 'Alpha Item']));
+
+        $preplist = $this->compile($user, [
+            'name' => 'Ordered batch',
+            'sources' => [$zeta->id, $alpha->id],
+            'shelf_life' => [$zeta->id => 0, $alpha->id => 0],
+        ]);
+
+        $supplier = Supplier::create(['name' => 'Triple Tact']);
+        $quotation = $this->createQuotation($user, $preplist, $supplier);
+
+        foreach (PreplistItem::query()->get() as $preplistItem) {
+            QuotationItem::create([
+                'quotation_id' => $quotation->id,
+                'preplist_item_id' => $preplistItem->id,
+                'unit_price' => 10.00,
+                'quoted_at' => now(),
+            ]);
+        }
+
+        $content = $this->actingAs($user)
+            ->get(route('quotation.show', ['quotation' => $quotation->id]))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertLessThan(strpos($content, 'Zeta Item'), strpos($content, 'Alpha Item'));
+    }
+
     public function test_quotation_show_displays_pending_items_and_document(): void
     {
         Storage::fake('local');
