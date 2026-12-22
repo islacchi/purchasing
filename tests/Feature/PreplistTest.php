@@ -556,6 +556,28 @@ class PreplistTest extends TestCase
             ->assertSee($preplist->created_at->format('M d, Y g:i A'));
     }
 
+    public function test_preplist_flags_the_same_item_name_with_different_units(): void
+    {
+        $user = $this->admin();
+        $entity = $this->entity();
+        $project = $this->project($user, $entity);
+
+        // Two catalog items share a description but not a unit.
+        $tablet = $this->projectItem($project, $this->item(['name' => 'Mefenamic 500mg', 'unit' => 'tab']));
+        $box = $this->projectItem($project, $this->item(['name' => 'Mefenamic 500mg', 'unit' => 'box']));
+
+        $preplist = $this->compile($user, [
+            'name' => 'Same name batch',
+            'sources' => [$tablet->id, $box->id],
+            'shelf_life' => [$tablet->id => 0, $box->id => 0],
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('preplist.show', ['preplist' => $preplist->id]))
+            ->assertOk()
+            ->assertSee('Same name · different unit');
+    }
+
     public function test_preplist_shows_the_source_brand_when_recorded(): void
     {
         $user = $this->admin();

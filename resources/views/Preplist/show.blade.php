@@ -79,6 +79,20 @@
         });
 
         $totalRequestedPieces = $itemRows->sum('source_pieces_total');
+
+        // Same description with a different unit is two different items:
+        // flag both rows so the user can tell them apart.
+        $unitsByItemName = $itemRows
+            ->groupBy(fn (array $row) => mb_strtolower(trim($row['name'])))
+            ->map(fn ($group) => $group->pluck('unit')->unique()->values());
+
+        $itemRows = $itemRows->map(function (array $row) use ($unitsByItemName) {
+            $units = $unitsByItemName[mb_strtolower(trim($row['name']))] ?? collect();
+            $row['same_name_units'] = $units->count() > 1 ? $units->all() : [];
+
+            return $row;
+        });
+
         $hasBlocked = ($blockedQuotations ?? collect())->isNotEmpty();
     @endphp
 
@@ -250,6 +264,15 @@
                                             @endif
                                             <p class="break-words text-sm font-medium leading-snug text-gray-900">{{ $row['name'] }}</p>
                                         </div>
+                                        @if (! empty($row['same_name_units']))
+                                            <span class="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800"
+                                                  title="The same description appears with different units: {{ implode(', ', $row['same_name_units']) }}. They are different items.">
+                                                <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v3.75m0 3.75h.008M10.29 3.86 1.82 18a1.5 1.5 0 0 0 1.29 2.25h17.78a1.5 1.5 0 0 0 1.29-2.25L13.71 3.86a1.5 1.5 0 0 0-2.58 0Z"/>
+                                                </svg>
+                                                Same name · different unit
+                                            </span>
+                                        @endif
                                     </td>
                                     <td class="whitespace-nowrap px-4 py-2.5 text-center align-top">
                                         <span class="text-sm font-semibold text-gray-900">{{ number_format($row['requested']) }}</span>
